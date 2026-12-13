@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>松山區 113–115 年成交行情地圖框選儀表板</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    #map { height: 380px; width: 100%; border-radius: 0.75rem; z-index: 1; }
+    @media (min-width: 640px) { #map { height: 540px; } }
+    .leaflet-container.draw-cursor { cursor: crosshair !important; touch-action: none !important; }
+    .tooltip-box { pointer-events: none; transition: opacity 0.12s ease; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 antialiased">
+  <div class="max-w-7xl mx-auto px-3 sm:px-6 py-5 space-y-5">
+
+    <!-- Header -->
+    <header class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-slate-200">
+      <div>
+        <div class="flex items-center gap-2 text-xs text-slate-500 mb-1">
+          <span class="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 font-medium">台北市松山區</span>
+          <span>113年 – 115年實價成交地圖框選版</span>
+        </div>
+        <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">不動產成交行情地圖框選儀表板</h1>
+        <p class="text-xs sm:text-sm text-slate-500 mt-1">
+          共 511 筆（113年 209筆、114年 173筆、115年截至 11/13 129筆）｜支援地圖矩形與多邊形圈選即時統計
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <span id="selectionBadge" class="hidden px-2.5 py-1 rounded-md bg-amber-100 text-amber-800 font-medium">
+          已套用空間框選
+        </span>
+        <span class="px-2.5 py-1 rounded-md bg-white border border-slate-200 text-slate-600 shadow-sm">
+          目前顯示：<strong id="activeCount" class="text-slate-900 tabular-nums">511</strong> 筆
+        </span>
+        <button id="resetBtn" class="px-3 py-1.5 rounded-md bg-slate-200 hover:bg-slate-300 text-slate-800 font-medium transition cursor-pointer">
+          重設全部
+        </button>
+      </div>
+    </header>
+
+    <!-- Map + Drawing Controls -->
+    <section class="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 shadow-sm space-y-3">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-semibold text-slate-700">地圖工具：</span>
+          <button id="modePan" class="mode-btn px-3 py-1.5 text-xs rounded-lg font-medium border transition cursor-pointer">
+            🖐 瀏覽 / 點擊社區
+          </button>
+          <button id="modeBox" class="mode-btn px-3 py-1.5 text-xs rounded-lg font-medium border transition cursor-pointer">
+            ⬜ 矩形框選（按住拖曳）
+          </button>
+          <button id="modePoly" class="mode-btn px-3 py-1.5 text-xs rounded-lg font-medium border transition cursor-pointer">
+            ⬠ 多邊形圈選（點擊頂點）
+          </button>
+          <button id="finishPolyBtn" class="hidden px-3 py-1.5 text-xs rounded-lg font-medium bg-emerald-600 text-white hover:bg-emerald-700 transition cursor-pointer">
+            ✓ 完成圈選
+          </button>
+          <button id="clearShapeBtn" class="hidden px-3 py-1.5 text-xs rounded-lg font-medium bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition cursor-pointer">
+            ✕ 清除框選範圍
+          </button>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+          <div class="inline-flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+            <button data-basemap="nlsc" class="basemap-btn px-2 py-1 rounded-md font-medium transition cursor-pointer">臺灣通用地圖(含巷弄)</button>
+            <button data-basemap="osm" class="basemap-btn px-2 py-1 rounded-md font-medium transition cursor-pointer">OpenStreetMap</button>
+            <button data-basemap="carto" class="basemap-btn px-2 py-1 rounded-md font-medium transition cursor-pointer">極簡淺色</button>
+          </div>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-blue-600"></span>電梯大樓</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-600"></span>華廈</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>公寓</span>
+        </div>
+      </div>
+      <div id="mapHint" class="text-xs text-slate-500 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200">
+        💡 提示：點選「⬜ 矩形框選」後在地圖上按住拖曳即可圈出範圍；或點選「⬠ 多邊形圈選」依序點擊多個角點，雙擊或按「完成圈選」即可鎖定特定街廓。
+      </div>
+      <div id="map"></div>
+    </section>
+
+    <!-- Filter Bar -->
+    <section class="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 shadow-sm space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-medium text-slate-500">指標：</span>
+          <div class="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50">
+            <button data-metric="mean" class="metric-btn px-2.5 py-1 text-xs rounded-md font-medium transition cursor-pointer">平均單價</button>
+            <button data-metric="median" class="metric-btn px-2.5 py-1 text-xs rounded-md font-medium transition cursor-pointer">中位數單價</button>
+            <button data-metric="tp" class="metric-btn px-2.5 py-1 text-xs rounded-md font-medium transition cursor-pointer">平均總價</button>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-4 text-xs text-slate-700">
+          <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+            <input id="chkNoParking" type="checkbox" class="accent-blue-600 w-3.5 h-3.5 rounded" />
+            <span>排除「單價含車位」</span>
+          </label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+            <input id="chkNoNote" type="checkbox" class="accent-blue-600 w-3.5 h-3.5 rounded" />
+            <span>排除「備註：有」</span>
+          </label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+            <input id="chkNoOutlier" type="checkbox" class="accent-blue-600 w-3.5 h-3.5 rounded" />
+            <span>排除極端低價 (&lt;55萬/坪)</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-200">
+        <div class="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap pb-1 sm:pb-0">
+          <span class="text-xs font-medium text-slate-500 mr-1">產品類型：</span>
+          <button data-type="ALL" class="type-btn px-2.5 py-1 text-xs rounded-full border transition cursor-pointer">全部</button>
+          <button data-type="電梯大樓" class="type-btn px-2.5 py-1 text-xs rounded-full border transition cursor-pointer">電梯大樓 (11層+)</button>
+          <button data-type="華廈" class="type-btn px-2.5 py-1 text-xs rounded-full border transition cursor-pointer">華廈 (10層以下)</button>
+          <button data-type="公寓" class="type-btn px-2.5 py-1 text-xs rounded-full border transition cursor-pointer">公寓 (5樓以下)</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <input id="searchInput" type="text" placeholder="搜尋路名或門牌 (例：民生東路)" class="w-full sm:w-56 px-3 py-1.5 text-xs rounded-lg bg-slate-50 border border-slate-200 focus:outline-none focus:border-blue-500" />
+          <div class="hidden md:flex items-center gap-1 text-xs">
+            <button data-road="民生東路" class="road-chip px-2 py-1 rounded bg-slate-100 hover:bg-blue-50 hover:text-blue-700 transition cursor-pointer">民生東路</button>
+            <button data-road="富錦街" class="road-chip px-2 py-1 rounded bg-slate-100 hover:bg-blue-50 hover:text-blue-700 transition cursor-pointer">富錦街</button>
+            <button data-road="延壽街" class="road-chip px-2 py-1 rounded bg-slate-100 hover:bg-blue-50 hover:text-blue-700 transition cursor-pointer">延壽街</button>
+            <button data-road="敦化北路" class="road-chip px-2 py-1 rounded bg-slate-100 hover:bg-blue-50 hover:text-blue-700 transition cursor-pointer">敦化北路</button>
+            <button data-road="光復北路" class="road-chip px-2 py-1 rounded bg-slate-100 hover:bg-blue-50 hover:text-blue-700 transition cursor-pointer">光復北路</button>
+            <button data-road="健康路" class="road-chip px-2 py-1 rounded bg-slate-100 hover:bg-blue-50 hover:text-blue-700 transition cursor-pointer">健康路</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- KPI Cards -->
+    <section id="kpiCards" class="grid grid-cols-1 md:grid-cols-3 gap-4"></section>
+
+    <!-- Charts -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col">
+        <div class="flex items-start justify-between gap-2 mb-3">
+          <div>
+            <h2 id="priceChartTitle" class="text-sm sm:text-base font-semibold">各產品歷年單價走勢 (萬/坪)</h2>
+            <p class="text-xs text-slate-500">隨地圖框選與上方篩選條件即時重算</p>
+          </div>
+          <div id="priceLegend" class="flex flex-wrap items-center gap-3 text-xs"></div>
+        </div>
+        <div id="priceChartWrap" class="relative w-full overflow-x-auto flex-1"></div>
+      </div>
+
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col">
+        <div class="flex items-start justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-sm sm:text-base font-semibold">各產品歷年成交數量 (件)</h2>
+            <p class="text-xs text-slate-500">註：115年資料統計至 115/11/13</p>
+          </div>
+          <div id="volLegend" class="flex flex-wrap items-center gap-3 text-xs"></div>
+        </div>
+        <div id="volChartWrap" class="relative w-full overflow-x-auto flex-1"></div>
+      </div>
+    </section>
+
+    <!-- Transaction Table -->
+    <section class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm sm:text-base font-semibold">框選範圍成交明細</h2>
+          <p class="text-xs text-slate-500">點擊欄位標題可排序；點擊任一列可將地圖定位至該門牌</p>
+        </div>
+        <div class="flex items-center gap-2 text-xs">
+          <span>年份：</span>
+          <select id="tableYearSelect" class="px-2 py-1 rounded bg-slate-50 border border-slate-200">
+            <option value="ALL">全部年份</option>
+            <option value="115">115年 (2026)</option>
+            <option value="114">114年 (2025)</option>
+            <option value="113">113年 (2024)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto border border-slate-200 rounded-lg">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead class="bg-slate-50 text-slate-600 border-b border-slate-200">
+            <tr>
+              <th data-sort="d" class="sort-th px-3 py-2.5 font-medium cursor-pointer hover:text-slate-900 whitespace-nowrap">交易日 ↕</th>
+              <th class="px-3 py-2.5 font-medium whitespace-nowrap">建物型態</th>
+              <th class="px-3 py-2.5 font-medium">土地位置或建物門牌</th>
+              <th data-sort="up" class="sort-th px-3 py-2.5 font-medium cursor-pointer hover:text-slate-900 text-right whitespace-nowrap">單價(萬/坪) ↕</th>
+              <th data-sort="tp" class="sort-th px-3 py-2.5 font-medium cursor-pointer hover:text-slate-900 text-right whitespace-nowrap">總價(萬) ↕</th>
+              <th data-sort="area" class="sort-th px-3 py-2.5 font-medium cursor-pointer hover:text-slate-900 text-right whitespace-nowrap">建坪 ↕</th>
+              <th data-sort="age" class="sort-th px-3 py-2.5 font-medium cursor-pointer hover:text-slate-900 text-right whitespace-nowrap">屋齡 ↕</th>
+              <th class="px-3 py-2.5 font-medium whitespace-nowrap">樓層</th>
+              <th class="px-3 py-2.5 font-medium whitespace-nowrap">交易/備註</th>
+            </tr>
+          </thead>
+          <tbody id="txTbody" class="divide-y divide-slate-200"></tbody>
+        </table>
+      </div>
+
+      <div class="flex items-center justify-between text-xs text-slate-500 pt-1">
+        <span id="pageInfo" class="tabular-nums"></span>
+        <div class="flex items-center gap-2">
+          <button id="prevPage" class="px-2.5 py-1 rounded border border-slate-200 hover:bg-slate-50 disabled:opacity-40 cursor-pointer">上一頁</button>
+          <button id="nextPage" class="px-2.5 py-1 rounded border border-slate-200 hover:bg-slate-50 disabled:opacity-40 cursor-pointer">下一頁</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="tooltip" class="tooltip-box fixed z-50 opacity-0 bg-white border border-slate-200 shadow-lg rounded-lg px-3 py-2 text-xs max-w-xs"></div>
+  </div>
+
+  <script>
+    const RAW_DATA = [{"y":113,"d":"1131231","addr":"敦化北路155巷11號","tp":4500.0,"up":167.66,"pk":0,"area":26.84,"t":"華廈","age":30,"fl":"001/006","k":"房地","note":1,"lat":25.054212,"lng":121.550547},{"y":113,"d":"1131230","addr":"民生東路四段75巷5弄5號六樓之6","tp":1595.0,"up":133.14,"pk":0,"area":11.98,"t":"華廈","age":17,"fl":"006/008","k":"房地","note":1,"lat":25.058811,"lng":121.550886},{"y":113,"d":"1131227","addr":"民生東路四段54號十樓之7","tp":5200.0,"up":81.35,"pk":0,"area":63.92,"t":"電梯大樓","age":41,"fl":"010/012","k":"房地","note":0,"lat":25.057734,"lng":121.550915},{"y":113,"d":"1131227","addr":"富錦街359巷2弄4號四樓","tp":4140.0,"up":88.42,"pk":0,"area":46.82,"t":"公寓","age":55,"fl":"004/004","k":"房地","note":1,"lat":25.061069,"lng":121.558296},{"y":113,"d":"1131219","addr":"民生東路五段137巷4弄16號十三樓","tp":4050.0,"up":70.79,"pk":1,"area":57.21,"t":"電梯大樓","age":42,"fl":"013/015","k":"房地車","note":1,"lat":25.059747,"lng":121.562254},{"y":113,"d":"1131219","addr":"健康路15巷48號","tp":3150.0,"up":86.47,"pk":0,"area":36.43,"t":"電梯大樓","age":23,"fl":"001/013","k":"房地","note":1,"lat":25.055488,"lng":121.553214},{"y":113,"d":"1131218","addr":"三民路167巷34號","tp":3000.0,"up":111.69,"pk":0,"area":26.86,"t":"公寓","age":49,"fl":"001/004","k":"房地","note":1,"lat":25.061543,"lng":121.561477},{"y":113,"d":"1131217","addr":"民生東路四段97巷2弄15號三樓","tp":3100.0,"up":96.3,"pk":0,"area":32.19,"t":"公寓","age":45,"fl":"003/004","k":"房地","note":1,"lat":25.058598,"lng":121.55296},{"y":113,"d":"1131216","addr":"民生東路五段36巷4弄2號四樓之3","tp":3120.0,"up":97.2,"pk":0,"area":32.1,"t":"華廈","age":44,"fl":"004/007","k":"房地","note":1,"lat":25.057749,"lng":121.559179},{"y":113,"d":"1131207","addr":"延壽街330巷11號四樓","tp":3160.0,"up":80.0,"pk":1,"area":39.5,"t":"華廈","age":33,"fl":"004/007","k":"房地車","note":1,"lat":25.055095,"lng":121.560512},{"y":113,"d":"1131205","addr":"民生東路五段138巷9號十二樓之1","tp":3138.0,"up":96.11,"pk":0,"area":32.65,"t":"電梯大樓","age":49,"fl":"012/012","k":"房地","note":0,"lat":25.058073,"lng":121.561711},{"y":113,"d":"1131203","addr":"民生東路五段151號十三樓之13","tp":1500.0,"up":94.76,"pk":0,"area":15.83,"t":"電梯大樓","age":42,"fl":"013/015","k":"房地","note":0,"lat":25.059087,"lng":121.562006},{"y":113,"d":"1131202","addr":"延壽街374號五樓","tp":3598.0,"up":87.54,"pk":0,"area":41.1,"t":"華廈","age":46,"fl":"005/007","k":"房地","note":1,"lat":25.056282,"lng":121.558223},{"y":113,"d":"1131202","addr":"敦化北路199巷16弄20號四樓","tp":4600.0,"up":107.78,"pk":0,"area":42.68,"t":"華廈","age":38,"fl":"004/007","k":"房地","note":0,"lat":25.055888,"lng":121.550932},{"y":113,"d":"1131129","addr":"民生東路四段55巷30號三樓之3、之4","tp":1756.0,"up":97.99,"pk":0,"area":17.92,"t":"華廈","age":49,"fl":"003/007","k":"房地","note":1,"lat":25.058672,"lng":121.550429},{"y":113,"d":"1131127","addr":"民生東路五段137巷4弄35號四樓","tp":2850.0,"up":67.71,"pk":0,"area":42.09,"t":"公寓","age":50,"fl":"004/004","k":"房地","note":1,"lat":25.059971,"lng":121.562965},{"y":113,"d":"1131127","addr":"民生東路五段153號六樓之14","tp":1268.0,"up":79.95,"pk":0,"area":15.86,"t":"電梯大樓","age":42,"fl":"006/015","k":"房地","note":1,"lat":25.059101,"lng":121.562398},{"y":113,"d":"1131126","addr":"延壽街391號四樓之1","tp":3520.0,"up":91.29,"pk":0,"area":38.56,"t":"華廈","age":43,"fl":"004/007","k":"房地","note":1,"lat":25.056554,"lng":121.557582},{"y":113,"d":"1131125","addr":"民生東路五段153號五樓之14","tp":1120.0,"up":70.62,"pk":0,"area":15.86,"t":"電梯大樓","age":42,"fl":"005/015","k":"房地","note":0,"lat":25.059101,"lng":121.562398},{"y":113,"d":"1131125","addr":"民生東路五段151號十二樓之4","tp":1330.0,"up":84.02,"pk":0,"area":15.83,"t":"電梯大樓","age":42,"fl":"012/015","k":"房地","note":0,"lat":25.059087,"lng":121.562006},{"y":113,"d":"1131123","addr":"三民路107巷16號三樓","tp":2620.0,"up":75.29,"pk":0,"area":34.8,"t":"公寓","age":52,"fl":"003/004","k":"房地","note":0,"lat":25.057701,"lng":121.562679},{"y":113,"d":"1131122","addr":"民生東路四段112巷7弄5號二樓","tp":3850.0,"up":88.1,"pk":0,"area":43.7,"t":"公寓","age":47,"fl":"002/005","k":"房地","note":1,"lat":25.05672,"lng":121.554753},{"y":113,"d":"1131120","addr":"三民路107巷7號三樓之4","tp":2100.0,"up":90.36,"pk":0,"area":23.24,"t":"華廈","age":48,"fl":"003/007","k":"房地","note":0,"lat":25.057651,"lng":121.56316},{"y":113,"d":"1131120","addr":"民生東路四段55巷30號六樓之3、民生東路四段55巷30號六樓之4","tp":2488.0,"up":89.72,"pk":0,"area":27.73,"t":"華廈","age":49,"fl":"006/007","k":"房地","note":1,"lat":25.058672,"lng":121.550429},{"y":113,"d":"1131113","addr":"民生東路五段151號四樓之13","tp":1312.0,"up":82.88,"pk":0,"area":15.83,"t":"電梯大樓","age":42,"fl":"004/015","k":"房地","note":0,"lat":25.059087,"lng":121.562006},{"y":113,"d":"1131110","addr":"三民路35巷6號三樓之1","tp":5150.0,"up":75.66,"pk":1,"area":68.07,"t":"電梯大樓","age":21,"fl":"003/014","k":"房地車","note":0,"lat":25.055743,"lng":121.563047},{"y":113,"d":"1131109","addr":"富錦街359巷3弄21號二樓","tp":3308.0,"up":86.57,"pk":0,"area":38.21,"t":"公寓","age":44,"fl":"002/005","k":"房地","note":1,"lat":25.060834,"lng":121.55714},{"y":113,"d":"1131108","addr":"三民路113巷16號五樓之2","tp":990.0,"up":84.69,"pk":0,"area":11.69,"t":"華廈","age":42,"fl":"005/007","k":"房地","note":1,"lat":25.058058,"lng":121.562365},{"y":113,"d":"1131104","addr":"民生東路五段138巷3號十二樓之4","tp":1808.0,"up":104.87,"pk":0,"area":17.24,"t":"電梯大樓","age":49,"fl":"012/012","k":"房地","note":1,"lat":25.058468,"lng":121.561677},{"y":113,"d":"1131030","addr":"民生東路五段143號八樓","tp":4500.0,"up":65.51,"pk":1,"area":68.69,"t":"電梯大樓","age":42,"fl":"008/015","k":"房地車","note":0,"lat":25.059014,"lng":121.561932},{"y":113,"d":"1131029","addr":"民生東路五段36巷8弄5號三樓之3","tp":2800.0,"up":85.0,"pk":0,"area":32.94,"t":"華廈","age":44,"fl":"003/007","k":"房地","note":1,"lat":25.057322,"lng":121.559357},{"y":113,"d":"1131029","addr":"新中街6巷9號六樓之2","tp":2400.0,"up":93.1,"pk":0,"area":25.78,"t":"華廈","age":46,"fl":"006/007","k":"房地","note":1,"lat":25.058376,"lng":121.560978},{"y":113,"d":"1131015","addr":"民生東路五段151號八樓之13","tp":1320.0,"up":83.39,"pk":0,"area":15.83,"t":"電梯大樓","age":42,"fl":"008/015","k":"房地","note":1,"lat":25.059087,"lng":121.562006},{"y":113,"d":"1131015","addr":"延壽街330巷17弄20之1號四樓","tp":3580.0,"up":85.58,"pk":0,"area":41.83,"t":"電梯大樓","age":32,"fl":"004/012","k":"房地","note":1,"lat":25.054757,"lng":121.562131},{"y":113,"d":"1131007","addr":"民生東路五段151之9號","tp":2100.0,"up":89.74,"pk":0,"area":23.4,"t":"電梯大樓","age":42,"fl":"001/015","k":"房地","note":1,"lat":25.059,"lng":121.562391},{"y":113,"d":"1130930","addr":"新中街10巷11號三樓","tp":3366.0,"up":93.09,"pk":0,"area":36.16,"t":"公寓","age":55,"fl":"003/004","k":"房地","note":1,"lat":25.059894,"lng":121.560943},{"y":113,"d":"1130929","addr":"光復北路230巷35號十一樓","tp":3848.0,"up":94.48,"pk":0,"area":40.73,"t":"電梯大樓","age":22,"fl":"011/018","k":"房地","note":1,"lat":25.055957,"lng":121.55412},{"y":113,"d":"1130929","addr":"民生東路五段153號十四樓之7","tp":1000.0,"up":78.06,"pk":0,"area":12.81,"t":"電梯大樓","age":42,"fl":"014/015","k":"房地","note":1,"lat":25.059101,"lng":121.562398},{"y":113,"d":"1130927","addr":"三民路43巷11號九樓之3","tp":5500.0,"up":74.63,"pk":1,"area":73.7,"t":"電梯大樓","age":20,"fl":"009/014","k":"房地車","note":0,"lat":25.05572,"lng":121.561754},{"y":113,"d":"1130927","addr":"民生東路五段27號六樓","tp":2068.0,"up":112.57,"pk":0,"area":18.37,"t":"華廈","age":7,"fl":"006/007","k":"房地","note":1,"lat":25.05848,"lng":121.556256},{"y":113,"d":"1130922","addr":"敦化北路155巷13號二樓","tp":3810.0,"up":79.05,"pk":1,"area":48.2,"t":"華廈","age":29,"fl":"002/006","k":"房地車","note":1,"lat":25.054201,"lng":121.550636},{"y":113,"d":"1130920","addr":"民生東路五段30號五樓","tp":5000.0,"up":81.71,"pk":0,"area":61.19,"t":"華廈","age":45,"fl":"005/007","k":"房地","note":0,"lat":25.058251,"lng":121.556643},{"y":113,"d":"1130918","addr":"光復北路190巷29號三樓","tp":5050.0,"up":91.57,"pk":0,"area":55.15,"t":"電梯大樓","age":23,"fl":"003/018","k":"房地","note":0,"lat":25.054756,"lng":121.554593},{"y":113,"d":"1130914","addr":"新中街6巷9號三樓之2","tp":2655.0,"up":90.55,"pk":0,"area":29.32,"t":"華廈","age":46,"fl":"003/007","k":"房地","note":1,"lat":25.058376,"lng":121.560978},{"y":113,"d":"1130909","addr":"延壽街359號三樓","tp":3435.0,"up":94.99,"pk":0,"area":36.16,"t":"公寓","age":55,"fl":"003/004","k":"房地","note":1,"lat":25.056652,"lng":121.558836},{"y":113,"d":"1130908","addr":"民生東路五段137巷4弄29號二樓","tp":3000.0,"up":71.28,"pk":0,"area":42.09,"t":"公寓","age":50,"fl":"002/004","k":"房地","note":0,"lat":25.059957,"lng":121.562722},{"y":113,"d":"1130904","addr":"延壽街330巷17弄21號","tp":2100.0,"up":83.47,"pk":1,"area":25.16,"t":"華廈","age":32,"fl":"001/007","k":"房地車","note":1,"lat":25.054995,"lng":121.562093},{"y":113,"d":"1130903","addr":"民生東路五段27號七樓","tp":2200.0,"up":110.55,"pk":0,"area":19.9,"t":"華廈","age":7,"fl":"007/007","k":"房地","note":0,"lat":25.05848,"lng":121.556256},{"y":113,"d":"1130825","addr":"富錦街484號三樓","tp":2608.0,"up":89.25,"pk":0,"area":29.22,"t":"公寓","age":53,"fl":"003/004","k":"房地","note":0,"lat":25.060812,"lng":121.563031},{"y":113,"d":"1130825","addr":"光復北路180號八樓","tp":4966.0,"up":81.46,"pk":1,"area":60.96,"t":"電梯大樓","age":27,"fl":"008/015","k":"房地車","note":0,"lat":25.053868,"lng":121.556006},{"y":113,"d":"1130824","addr":"民生東路五段138巷3號六樓之6","tp":1680.0,"up":97.45,"pk":0,"area":17.24,"t":"電梯大樓","age":49,"fl":"006/012","k":"房地","note":0,"lat":25.058468,"lng":121.561677},{"y":113,"d":"1130824","addr":"民生東路五段151號七樓之6","tp":2350.0,"up":74.72,"pk":0,"area":31.45,"t":"電梯大樓","age":42,"fl":"007/015","k":"房地","note":1,"lat":25.059087,"lng":121.562006},{"y":113,"d":"1130817","addr":"民生東路五段151號三樓之1","tp":2180.0,"up":93.16,"pk":0,"area":23.4,"t":"電梯大樓","age":42,"fl":"003/015","k":"房地","note":0,"lat":25.059087,"lng":121.562006},{"y":113,"d":"1130817","addr":"富錦街474號二樓","tp":2600.0,"up":89.26,"pk":0,"area":29.13,"t":"公寓","age":53,"fl":"002/004","k":"房地","note":1,"lat":25.060767,"lng":121.56269},{"y":113,"d":"1130817","addr":"延壽街389號三樓之1","tp":3550.0,"up":90.24,"pk":0,"area":39.34,"t":"華廈","age":43,"fl":"003/007","k":"房地","note":0,"lat":25.056504,"lng":121.557586},{"y":113,"d":"1130816","addr":"民生東路五段69巷2弄11號二樓","tp":4050.0,"up":112.0,"pk":0,"area":36.16,"t":"公寓","age":54,"fl":"002/004","k":"房地","note":1,"lat":25.059401,"lng":121.558769},{"y":113,"d":"1130807","addr":"民生東路五段69巷1弄43號","tp":5300.0,"up":90.99,"pk":0,"area":58.25,"t":"公寓","age":44,"fl":"001/005","k":"房地","note":0,"lat":25.05892,"lng":121.55677},{"y":113,"d":"1130807","addr":"民生東路五段27巷10號","tp":6700.0,"up":90.22,"pk":0,"area":74.26,"t":"公寓","age":44,"fl":"001/005","k":"房地","note":1,"lat":25.05901,"lng":121.556719},{"y":113,"d":"1130803","addr":"延壽街332號九樓之2","tp":5860.0,"up":91.58,"pk":1,"area":63.99,"t":"電梯大樓","age":15,"fl":"009/011","k":"房地車","note":0,"lat":25.056447,"lng":121.559878},{"y":113,"d":"1130802","addr":"民生東路五段157號七樓","tp":3950.0,"up":72.6,"pk":0,"area":54.41,"t":"電梯大樓","age":42,"fl":"007/015","k":"房地","note":0,"lat":25.05905,"lng":121.562472},{"y":113,"d":"1130731","addr":"光復北路195之1號二樓","tp":6880.0,"up":93.41,"pk":1,"area":73.65,"t":"電梯大樓","age":36,"fl":"002/017","k":"房地車","note":1,"lat":25.059486,"lng":121.555079},{"y":113,"d":"1130730","addr":"延壽街402巷2弄15號二樓","tp":2700.0,"up":89.46,"pk":0,"area":30.18,"t":"公寓","age":46,"fl":"002/005","k":"房地","note":1,"lat":25.055829,"lng":121.556654},{"y":113,"d":"1130728","addr":"三民路43巷10號十二樓","tp":5568.0,"up":92.52,"pk":1,"area":60.18,"t":"電梯大樓","age":18,"fl":"012/014","k":"房地車","note":1,"lat":25.056315,"lng":121.560808},{"y":113,"d":"1130728","addr":"延壽街356巷4弄20號五樓","tp":4400.0,"up":74.68,"pk":0,"area":58.92,"t":"華廈","age":46,"fl":"005/007","k":"房地","note":1,"lat":25.055794,"lng":121.558461},{"y":113,"d":"1130725","addr":"民生東路五段151號二樓之12","tp":1610.0,"up":102.88,"pk":0,"area":15.65,"t":"電梯大樓","age":41,"fl":"002/015","k":"房地","note":1,"lat":25.059087,"lng":121.562006},{"y":113,"d":"1130722","addr":"光復北路161巷10號三樓","tp":2808.0,"up":94.2,"pk":0,"area":29.81,"t":"公寓","age":46,"fl":"003/005","k":"房地","note":1,"lat":25.055774,"lng":121.556061},{"y":113,"d":"1130721","addr":"三民路29巷1號十樓之3","tp":5750.0,"up":90.82,"pk":1,"area":63.31,"t":"電梯大樓","age":20,"fl":"010/014","k":"房地車","note":0,"lat":25.05463,"lng":121.563507},{"y":113,"d":"1130719","addr":"民生東路五段125號二樓","tp":2718.0,"up":90.09,"pk":0,"area":30.17,"t":"公寓","age":52,"fl":"002/004","k":"房地","note":0,"lat":25.058843,"lng":121.56101},{"y":113,"d":"1130713","addr":"健康路15巷18號四樓","tp":4700.0,"up":82.04,"pk":0,"area":57.29,"t":"華廈","age":27,"fl":"004/010","k":"房地","note":0,"lat":25.054094,"lng":121.553162},{"y":113,"d":"1130713","addr":"健康路35巷13號七樓","tp":4645.0,"up":91.02,"pk":0,"area":51.03,"t":"電梯大樓","age":27,"fl":"007/011","k":"房地","note":0,"lat":25.054199,"lng":121.554532},{"y":113,"d":"1130713","addr":"民生東路五段27號三樓","tp":1988.0,"up":108.22,"pk":0,"area":18.37,"t":"華廈","age":7,"fl":"003/007","k":"房地","note":0,"lat":25.05848,"lng":121.556256},{"y":113,"d":"1130713","addr":"民生東路五段27號二樓","tp":2088.0,"up":113.66,"pk":0,"area":18.37,"t":"華廈","age":7,"fl":"002/007","k":"房地","note":0,"lat":25.05848,"lng":121.556256},{"y":113,"d":"1130712","addr":"民生東路四段55巷1號三樓","tp":2900.0,"up":91.66,"pk":0,"area":31.64,"t":"公寓","age":50,"fl":"003/004","k":"房地","note":1,"lat":25.05815,"lng":121.55058},{"y":113,"d":"1130712","addr":"光復北路190巷43號五樓","tp":4300.0,"up":96.28,"pk":0,"area":44.66,"t":"電梯大樓","age":23,"fl":"005/012","k":"房地","note":1,"lat":25.054599,"lng":121.553404},{"y":113,"d":"1130712","addr":"敦化北路165巷48號","tp":2880.0,"up":104.27,"pk":0,"area":27.62,"t":"公寓","age":51,"fl":"001/004","k":"房地","note":0,"lat":25.05464,"lng":121.552612},{"y":113,"d":"1130710","addr":"三民路167巷4號","tp":2210.0,"up":112.01,"pk":0,"area":19.73,"t":"公寓","age":50,"fl":"001/004","k":"房地","note":1,"lat":25.061722,"lng":121.562838},{"y":113,"d":"1130709","addr":"民生東路四段80巷9號六樓之3","tp":2450.0,"up":92.49,"pk":0,"area":26.49,"t":"華廈","age":48,"fl":"006/007","k":"房地","note":0,"lat":25.056734,"lng":121.553106},{"y":113,"d":"1130707","addr":"三民路113巷16號七樓之1","tp":1042.0,"up":89.14,"pk":0,"area":11.69,"t":"華廈","age":42,"fl":"007/007","k":"房地","note":0,"lat":25.058058,"lng":121.562365},{"y":113,"d":"1130707","addr":"三民路155巷1號三樓","tp":3100.0,"up":84.79,"pk":0,"area":36.56,"t":"公寓","age":50,"fl":"003/004","k":"房地","note":1,"lat":25.061433,"lng":121.562903},{"y":113,"d":"1130705","addr":"民生東路四段112巷5弄23號","tp":2650.0,"up":103.43,"pk":0,"area":25.62,"t":"公寓","age":51,"fl":"001/004","k":"房地","note":1,"lat":25.057095,"lng":121.555179},{"y":113,"d":"1130703","addr":"健康路15巷48號十樓","tp":3468.0,"up":95.12,"pk":0,"area":36.46,"t":"電梯大樓","age":22,"fl":"010/013","k":"房地","note":1,"lat":25.055488,"lng":121.553214},{"y":113,"d":"1130625","addr":"民生東路五段148號七樓之1","tp":3100.0,"up":81.02,"pk":0,"area":38.26,"t":"電梯大樓","age":44,"fl":"007/012","k":"房地","note":0,"lat":25.058494,"lng":121.562151},{"y":113,"d":"1130624","addr":"民生東路五段155號十一樓","tp":3580.0,"up":63.3,"pk":1,"area":56.56,"t":"電梯大樓","age":41,"fl":"011/015","k":"房地車","note":1,"lat":25.059045,"lng":121.562407},{"y":113,"d":"1130623","addr":"光復北路181之1號十樓","tp":4200.0,"up":106.87,"pk":0,"area":39.3,"t":"電梯大樓","age":36,"fl":"010/017","k":"房地","note":0,"lat":25.051325,"lng":121.557737},{"y":113,"d":"1130623","addr":"延壽街330巷13號五樓之1","tp":2887.0,"up":86.0,"pk":1,"area":33.57,"t":"華廈","age":32,"fl":"005/007","k":"房地車","note":1,"lat":25.05501,"lng":121.560521},{"y":113,"d":"1130618","addr":"民生東路四段80巷7號","tp":5350.0,"up":164.51,"pk":0,"area":32.52,"t":"華廈","age":48,"fl":"001/007","k":"房地","note":1,"lat":25.057102,"lng":121.553125},{"y":113,"d":"1130617","addr":"三民路9號三樓之12","tp":1968.0,"up":97.33,"pk":0,"area":20.22,"t":"華廈","age":49,"fl":"003/008","k":"房地","note":0,"lat":25.053776,"lng":121.563565},{"y":113,"d":"1130612","addr":"敦化北路155巷82號五樓","tp":5506.0,"up":100.95,"pk":1,"area":54.54,"t":"華廈","age":21,"fl":"005/008","k":"房地車","note":1,"lat":25.054366,"lng":121.552045},{"y":113,"d":"1130612","addr":"民生東路五段36巷8弄13號三樓","tp":1200.0,"up":69.61,"pk":0,"area":17.24,"t":"公寓","age":46,"fl":"003/004","k":"房地","note":0,"lat":25.057334,"lng":121.559892},{"y":113,"d":"1130609","addr":"民生東路五段97號二樓","tp":3350.0,"up":92.64,"pk":0,"area":36.16,"t":"公寓","age":55,"fl":"002/004","k":"房地","note":1,"lat":25.058813,"lng":121.559789},{"y":113,"d":"1130602","addr":"三民路43巷15號六樓之3","tp":5300.0,"up":71.77,"pk":1,"area":73.85,"t":"電梯大樓","age":20,"fl":"006/012","k":"房地車","note":0,"lat":25.055679,"lng":121.561259},{"y":113,"d":"1130602","addr":"敦化北路199巷12之3號六樓","tp":5480.0,"up":105.73,"pk":1,"area":51.83,"t":"電梯大樓","age":30,"fl":"006/012","k":"房地車","note":0,"lat":25.056221,"lng":121.550577},{"y":113,"d":"1130529","addr":"光復北路190巷30號","tp":3910.0,"up":82.56,"pk":0,"area":47.36,"t":"電梯大樓","age":27,"fl":"001/011","k":"房地","note":1,"lat":25.054394,"lng":121.553949},{"y":113,"d":"1130529","addr":"新中街10巷19號四樓","tp":3536.0,"up":97.79,"pk":0,"area":36.16,"t":"公寓","age":53,"fl":"004/004","k":"房地","note":0,"lat":25.05992,"lng":121.561235},{"y":113,"d":"1130528","addr":"敦化北路199巷10號八樓","tp":4950.0,"up":93.7,"pk":0,"area":52.83,"t":"電梯大樓","age":30,"fl":"008/012","k":"房地","note":0,"lat":25.055629,"lng":121.550302},{"y":113,"d":"1130527","addr":"民生東路五段153號十樓之15","tp":1300.0,"up":83.44,"pk":0,"area":15.58,"t":"電梯大樓","age":41,"fl":"010/015","k":"房地","note":1,"lat":25.059101,"lng":121.562398},{"y":113,"d":"1130521","addr":"民生東路五段69巷1弄18號三樓","tp":2650.0,"up":89.95,"pk":0,"area":29.46,"t":"公寓","age":52,"fl":"003/004","k":"房地","note":1,"lat":25.058866,"lng":121.557644},{"y":113,"d":"1130519","addr":"民生東路五段151號三樓之2","tp":1400.0,"up":89.86,"pk":0,"area":15.58,"t":"電梯大樓","age":41,"fl":"003/015","k":"房地","note":0,"lat":25.059087,"lng":121.562006},{"y":113,"d":"1130519","addr":"民生東路五段107號六樓","tp":2888.0,"up":92.21,"pk":0,"area":31.32,"t":"華廈","age":47,"fl":"006/007","k":"房地","note":1,"lat":25.058776,"lng":121.56014},{"y":113,"d":"1130519","addr":"三民路113巷31號四樓","tp":2700.0,"up":90.09,"pk":0,"area":29.97,"t":"公寓","age":51,"fl":"004/004","k":"房地","note":1,"lat":25.057838,"lng":121.561845},{"y":113,"d":"1130517","addr":"三民路95巷15號二樓","tp":2125.0,"up":78.18,"pk":0,"area":27.18,"t":"公寓","age":51,"fl":"002/004","k":"房地","note":0,"lat":25.057057,"lng":121.562792},{"y":113,"d":"1130516","addr":"健康路15巷50號六樓","tp":3416.0,"up":92.98,"pk":0,"area":36.74,"t":"電梯大樓","age":22,"fl":"006/013","k":"房地","note":1,"lat":25.055595,"lng":121.553092},{"y":113,"d":"1130516","addr":"民生東路四段80巷15弄11號九樓之1","tp":6290.0,"up":145.01,"pk":0,"area":55.48,"t":"電梯大樓","age":13,"fl":"009/014","k":"房地車","note":0,"lat":25.056326,"lng":121.554101},{"y":113,"d":"1130514","addr":"光復北路230巷29號十七樓","tp":3900.0,"up":93.19,"pk":0,"area":41.85,"t":"電梯大樓","age":22,"fl":"017/018","k":"房地","note":0,"lat":25.05597,"lng":121.554317},{"y":113,"d":"1130513","addr":"延壽街422號三樓","tp":3150.0,"up":86.82,"pk":0,"area":36.28,"t":"公寓","age":46,"fl":"003/005","k":"房地","note":0,"lat":25.056223,"lng":121.556446},{"y":113,"d":"1130512","addr":"三民路35巷5號七樓之3","tp":5200.0,"up":76.48,"pk":1,"area":67.99,"t":"電梯大樓","age":20,"fl":"007/013","k":"房地車","note":0,"lat":25.055269,"lng":121.562829},{"y":113,"d":"1130512","addr":"敦化北路199巷16弄26號三樓","tp":4710.0,"up":110.36,"pk":0,"area":42.68,"t":"華廈","age":38,"fl":"003/007","k":"房地","note":1,"lat":25.055697,"lng":121.550941},{"y":113,"d":"1130511","addr":"民生東路四段71之1號四樓","tp":2300.0,"up":93.42,"pk":0,"area":24.62,"t":"公寓","age":49,"fl":"004/004","k":"房地","note":0,"lat":25.058012,"lng":121.55115},{"y":113,"d":"1130510","addr":"民生東路五段153號四樓之5","tp":1338.0,"up":84.36,"pk":0,"area":15.86,"t":"電梯大樓","age":41,"fl":"004/015","k":"房地","note":0,"lat":25.059101,"lng":121.562398},{"y":113,"d":"1130508","addr":"三民路167巷34號三樓","tp":2000.0,"up":74.46,"pk":0,"area":26.86,"t":"公寓","age":49,"fl":"003/004","k":"房地","note":0,"lat":25.061543,"lng":121.561477},{"y":113,"d":"1130506","addr":"民生東路五段69巷2弄5號二樓","tp":3718.0,"up":89.92,"pk":0,"area":41.35,"t":"華廈","age":44,"fl":"002/007","k":"房地","note":0,"lat":25.059359,"lng":121.558584},{"y":113,"d":"1130506","addr":"民生東路五段69巷2弄5號","tp":5668.0,"up":83.24,"pk":0,"area":68.09,"t":"華廈","age":44,"fl":"001/007","k":"房地","note":0,"lat":25.059359,"lng":121.558584},{"y":113,"d":"1130506","addr":"敦化北路145巷16號十一樓之1","tp":10660.0,"up":167.17,"pk":0,"area":84.24,"t":"電梯大樓","age":0,"fl":"011/011","k":"房地車","note":1,"lat":25.05389,"lng":121.550659},{"y":113,"d":"1130506","addr":"敦化北路145巷16號十一樓","tp":10742.0,"up":167.14,"pk":0,"area":92.01,"t":"電梯大樓","age":0,"fl":"011/011","k":"房地車","note":1,"lat":25.05389,"lng":121.550659},{"y":113,"d":"1130506","addr":"民生東路五段153號十二樓之14","tp":1600.0,"up":100.88,"pk":0,"area":15.86,"t":"電梯大樓","age":41,"fl":"012/015","k":"房地","note":0,"lat":25.059101,"lng":121.562398},{"y":113,"d":"1130505","addr":"光復北路165巷15號四樓","tp":4350.0,"up":87.56,"pk":0,"area":49.68,"t":"公寓","age":55,"fl":"004/004","k":"房地","note":1,"lat":25.057448,"lng":121.55616},{"y":113,"d":"1130430","addr":"民生東路五段151號七樓之13","tp":1250.0,"up":78.96,"pk":0,"area":15.83,"t":"電梯大樓","age":41,"fl":"007/015","k":"房地","note":0,"lat":25.059087,"lng":121.562006},{"y":113,"d":"1130427","addr":"富錦街409號五樓之1","tp":3315.0,"up":93.78,"pk":0,"area":35.35,"t":"華廈","age":46,"fl":"005/007","k":"房地","note":1,"lat":25.060854,"lng":121.560586},{"y":113,"d":"1130427","addr":"三民路107巷7號六樓之5","tp":1900.0,"up":82.11,"pk":0,"area":23.14,"t":"華廈","age":47,"fl":"006/007","k":"房地","note":0,"lat":25.057651,"lng":121.56316},{"y":113,"d":"1130427","addr":"三民路43巷10號二樓之2","tp":4988.0,"up":81.8,"pk":1,"area":60.98,"t":"電梯大樓","age":17,"fl":"002/014","k":"房地車","note":1,"lat":25.056315,"lng":121.560808},{"y":113,"d":"1130427","addr":"三民路43巷10號二樓之3","tp":4700.0,"up":76.85,"pk":1,"area":61.16,"t":"電梯大樓","age":17,"fl":"002/014","k":"房地車","note":1,"lat":25.056315,"lng":121.560808},{"y":113,"d":"1130427","addr":"延壽街330巷17弄1之1號","tp":3255.0,"up":73.61,"pk":1,"area":44.22,"t":"華廈","age":32,"fl":"001/007","k":"房地車","note":1,"lat":25.054913,"lng":121.560829},{"y":113,"d":"1130425","addr":"光復北路161巷5號四樓","tp":2510.0,"up":84.2,"pk":0,"area":29.81,"t":"公寓","age":46,"fl":"004/005","k":"房地","note":0,"lat":25.055899,"lng":121.555984},{"y":113,"d":"1130424","addr":"民生東路五段153號三樓之5","tp":1400.0,"up":88.27,"pk":0,"area":15.86,"t":"電梯大樓","age":41,"fl":"003/015","k":"房地","note":1,"lat":25.059101,"lng":121.562398},{"y":113,"d":"1130423","addr":"三民路146號三樓","tp":1901.0,"up":87.6,"pk":0,"area":21.7,"t":"公寓","age":53,"fl":"003/004","k":"房地","note":0,"lat":25.060871,"lng":121.563398},{"y":113,"d":"1130423","addr":"民生東路四段80巷11弄15號地下一層","tp":4000.0,"up":50.19,"pk":0,"area":79.7,"t":"華廈","age":42,"fl":"B00/006","k":"房地","note":1,"lat":25.056746,"lng":121.553732},{"y":113,"d":"1130422","addr":"民生東路四段47號五樓","tp":4230.0,"up":78.54,"pk":0,"area":53.86,"t":"華廈","age":42,"fl":"005/007","k":"房地","note":1,"lat":25.057944,"lng":121.550195},{"y":113,"d":"1130421","addr":"延壽街330巷17弄8之1號十樓","tp":3450.0,"up":85.1,"pk":0,"area":40.54,"t":"電梯大樓","age":31,"fl":"010/012","k":"房地","note":0,"lat":25.054913,"lng":121.560829},{"y":113,"d":"1130421","addr":"民生東路五段170號十三樓之3","tp":3250.0,"up":83.98,"pk":0,"area":38.7,"t":"電梯大樓","age":45,"fl":"013/015","k":"房地","note":1,"lat":25.058275,"lng":121.562784},{"y":113,"d":"1130419","addr":"民生東路五段48號三樓","tp":3008.0,"up":83.19,"pk":0,"area":36.16,"t":"公寓","age":54,"fl":"003/004","k":"房地","note":1,"lat":25.058254,"lng":121.557561},{"y":113,"d":"1130417","addr":"新中街52巷18號","tp":4458.0,"up":102.22,"pk":0,"area":43.61,"t":"公寓","age":45,"fl":"001/005","k":"房地","note":1,"lat":25.061461,"lng":121.560947},{"y":113,"d":"1130416","addr":"民生東路五段151號六樓之6","tp":1550.0,"up":97.92,"pk":0,"area":15.83,"t":"電梯大樓","age":41,"fl":"006/015","k":"房地","note":1,"lat":25.059087,"lng":121.562006},{"y":113,"d":"1130416","addr":"三民路155巷30號","tp":3700.0,"up":107.71,"pk":0,"area":34.35,"t":"公寓","age":48,"fl":"001/004","k":"房地","note":0,"lat":25.061194,"lng":121.561614},{"y":113,"d":"1130414","addr":"民生東路四段53號地下一樓","tp":5000.0,"up":109.39,"pk":0,"area":45.71,"t":"華廈","age":41,"fl":"B01/007","k":"房地","note":1,"lat":25.057963,"lng":121.550405},{"y":113,"d":"1130413","addr":"民生東路五段153號八樓之2","tp":1580.0,"up":101.41,"pk":0,"area":15.58,"t":"電梯大樓","age":41,"fl":"008/015","k":"房地","note":1,"lat":25.059101,"lng":121.562398},{"y":113,"d":"1130413","addr":"民生東路五段151號十四樓之1","tp":2020.0,"up":91.07,"pk":0,"area":22.18,"t":"電梯大樓","age":41,"fl":"014/015","k":"房地","note":0,"lat":25.059087,"lng":121.562006},{"y":113,"d":"1130413","addr":"民生東路四段80巷1弄6號三樓","tp":3108.0,"up":93.87,"pk":0,"area":33.11,"t":"公寓","age":48,"fl":"003/005","k":"房地","note":1,"lat":25.057571,"lng":121.553338},{"y":113,"d":"1130412","addr":"富錦街359巷3弄7號三樓","tp":1182.0,"up":84.99,"pk":0,"area":13.92,"t":"公寓","age":46,"fl":"003/005","k":"房地","note":0,"lat":25.061014,"lng":121.557635},{"y":113,"d":"1130412","addr":"三民路35巷1號二樓","tp":5398.0,"up":72.41,"pk":1,"area":74.55,"t":"電梯大樓","age":20,"fl":"002/013","k":"房地車","note":1,"lat":25.055315,"lng":121.563432},{"y":113,"d":"1130411","addr":"民生東路四段71之1號二樓","tp":2300.0,"up":93.42,"pk":0,"area":24.62,"t":"公寓","age":49,"fl":"002/004","k":"房地","note":0,"lat":25.058012,"lng":121.55115},{"y":113,"d":"1130410","addr":"民生東路五段153號十樓之9","tp":1908.0,"up":81.54,"pk":0,"area":23.4,"t":"電梯大樓","age":41,"fl":"010/015","k":"房地","note":1,"lat":25.059101,"lng":121.562398},{"y":113,"d":"1130409","addr":"民生東路五段36巷8弄17號四樓","tp":2840.0,"up":76.55,"pk":0,"area":37.1,"t":"公寓","age":46,"fl":"004/004","k":"房地","note":1,"lat":25.057354,"lng":121.560129},{"y":113,"d":"1130408","addr":"民生東路五段27巷6號二樓","tp":3250.0,"up":88.68,"pk":0,"area":36.65,"t":"公寓","age":41,"fl":"002/005","k":"房地","note":1,"lat":25.059541,"lng":121.55684},{"y":113,"d":"1130408","addr":"三民路167巷6號","tp":4000.0,"up":102.99,"pk":0,"area":38.84,"t":"公寓","age":50,"fl":"001/004","k":"房地","note":0,"lat":25.061711,"lng":121.56275},{"y":113,"d":"1130407","addr":"民生東路五段137巷4弄20號十二樓","tp":4000.0,"up":80.29,"pk":0,"area":49.82,"t":"電梯大樓","age":41,"fl":"012/015","k":"房地","note":1,"lat":25.059756,"lng":121.562385},{"y":113,"d":"1130405","addr":"三民路29巷1號三樓之3","tp":5100.0,"up":81.48,"pk":1,"area":62.59,"t":"電梯大樓","age":19,"fl":"003/014","k":"房地車","note":0,"lat":25.05463,"lng":121.563507},{"y":113,"d":"1130404","addr":"健康路225巷11之1號二樓","tp":3460.0,"up":91.97,"pk":0,"area":37.62,"t":"電梯大樓","age":31,"fl":"002/012","k":"房地","note":1,"lat":25.054534,"lng":121.562262},{"y":113,"d":"1130331","addr":"光復北路222號七樓","tp":3690.0,"up":92.32,"pk":1,"area":39.97,"t":"電梯大樓","age":22,"fl":"007/018","k":"房地車","note":1,"lat":25.055724,"lng":121.55539},{"y":113,"d":"1130330","addr":"民生東路四段75巷5弄5號八樓","tp":1158.0,"up":129.82,"pk":0,"area":8.92,"t":"華廈","age":16,"fl":"008/008","k":"房地","note":1,"lat":25.058811,"lng":121.550886},{"y":113,"d":"1130330","addr":"民生東路五段69巷21弄22號七樓","tp":4050.0,"up":94.98,"pk":0,"area":42.64,"t":"華廈","age":43,"fl":"007/007","k":"房地","note":0,"lat":25.059739,"lng":121.557101},{"y":113,"d":"1130329","addr":"民生東路五段151號十三樓之9","tp":2026.0,"up":86.58,"pk":0,"area":23.4,"t":"電梯大樓","age":41,"fl":"013/015","k":"房地","note":1,"lat":25.059087,"lng":121.562006},{"y":113,"d":"1130326","addr":"三民路107巷26號二樓","tp":2160.0,"up":72.07,"pk":0,"area":29.97,"t":"公寓","age":51,"fl":"002/004","k":"房地","note":1,"lat":25.057659,"lng":121.562144},{"y":113,"d":"1130324","addr":"民生東路四段80巷15弄11號九樓","tp":6290.0,"up":145.01,"pk":0,"area":55.62,"t":"電梯大樓","age":13,"fl":"009/014","k":"房地車","note":0,"lat":25.056326,"lng":121.554101},{"y":113,"d":"1130322","addr":"新中街6巷20號四樓","tp":3998.0,"up":103.39,"pk":0,"area":38.67,"t":"公寓","age":54,"fl":"004/004","k":"房地","note":0,"lat":25.058225,"lng":121.561451},{"y":113,"d":"1130320","addr":"健康路57號十四樓","tp":4400.0,"up":72.39,"pk":0,"area":60.78,"t":"電梯大樓","age":27,"fl":"014/015","k":"房地","note":1,"lat":25.053893,"lng":121.555668},{"y":113,"d":"1130319","addr":"三民路131號三樓","tp":2400.0,"up":76.12,"pk":0,"area":31.53,"t":"公寓","age":50,"fl":"003/004","k":"房地","note":1,"lat":25.060013,"lng":121.563166},{"y":113,"d":"1130316","addr":"敦化北路165巷19號三樓","tp":4468.0,"up":106.99,"pk":0,"area":41.76,"t":"華廈","age":33,"fl":"003/007","k":"房地","note":0,"lat":25.054867,"lng":121.551127},{"y":113,"d":"1130316","addr":"敦化北路155巷113號三樓","tp":2360.0,"up":87.41,"pk":0,"area":27.0,"t":"公寓","age":48,"fl":"003/004","k":"房地","note":0,"lat":25.053957,"lng":121.55262},{"y":113,"d":"1130316","addr":"民生東路五段69巷29弄8號二樓","tp":3200.0,"up":79.09,"pk":0,"area":40.46,"t":"公寓","age":45,"fl":"002/005","k":"房地","note":0,"lat":25.060162,"lng":121.557766},{"y":113,"d":"1130315","addr":"光復北路214號十三樓","tp":3430.0,"up":85.81,"pk":1,"area":39.97,"t":"電梯大樓","age":22,"fl":"013/018","k":"房地車","note":1,"lat":25.055541,"lng":121.555435},{"y":113,"d":"1130314","addr":"民生東路五段137巷6弄21號","tp":3380.0,"up":116.03,"pk":0,"area":29.13,"t":"公寓","age":52,"fl":"001/004","k":"房地","note":1,"lat":25.060459,"lng":121.56236},{"y":113,"d":"1130313","addr":"富錦街359巷2弄44號二樓","tp":3947.0,"up":84.3,"pk":0,"area":46.82,"t":"公寓","age":55,"fl":"002/004","k":"房地","note":1,"lat":25.061305,"lng":121.560022},{"y":113,"d":"1130313","addr":"民生東路五段88號四樓","tp":2725.0,"up":73.73,"pk":0,"area":36.96,"t":"公寓","age":54,"fl":"004/004","k":"房地","note":1,"lat":25.058415,"lng":121.559817},{"y":113,"d":"1130311","addr":"民生東路四段85號一樓","tp":3800.0,"up":193.58,"pk":0,"area":19.63,"t":"華廈","age":44,"fl":"001/007","k":"房地","note":1,"lat":25.058085,"lng":121.551752},{"y":113,"d":"1130310","addr":"敦化北路303號十一樓之6","tp":1568.0,"up":89.24,"pk":0,"area":17.57,"t":"電梯大樓","age":47,"fl":"011/012","k":"房地","note":1,"lat":25.05838,"lng":121.549626},{"y":113,"d":"1130310","addr":"敦化北路145巷29號","tp":4800.0,"up":139.37,"pk":0,"area":34.44,"t":"公寓","age":null,"fl":"001/004","k":"房地","note":1,"lat":25.053704,"lng":121.550495},{"y":113,"d":"1130308","addr":"民生東路五段151號三樓之2","tp":1140.0,"up":73.17,"pk":0,"area":15.58,"t":"電梯大樓","age":41,"fl":"003/015","k":"房地","note":0,"lat":25.059087,"lng":121.562006},{"y":113,"d":"1130308","addr":"民生東路五段151號三樓之1","tp":2060.0,"up":73.11,"pk":0,"area":35.31,"t":"電梯大樓","age":41,"fl":"003/015","k":"房地車","note":0,"lat":25.059087,"lng":121.562006},{"y":113,"d":"1130308","addr":"三民路113巷25號四樓","tp":2200.0,"up":73.02,"pk":0,"area":30.13,"t":"公寓","age":51,"fl":"004/004","k":"房地","note":1,"lat":25.05786,"lng":121.562131},{"y":113,"d":"1130307","addr":"民生東路五段151號九樓之8","tp":1950.0,"up":83.33,"pk":0,"area":23.4,"t":"電梯大樓","age":41,"fl":"009/015","k":"房地","note":0,"lat":25.059087,"lng":121.562006},{"y":113,"d":"1130304","addr":"光復北路183之1號二樓","tp":5250.0,"up":96.74,"pk":0,"area":60.0,"t":"電梯大樓","age":36,"fl":"002/017","k":"房地車","note":0,"lat":25.051324,"lng":121.557737},{"y":113,"d":"1130303","addr":"民生東路五段151號十一樓之12","tp":1310.0,"up":82.75,"pk":0,"area":15.83,"t":"電梯大樓","age":41,"fl":"011/015","k":"房地","note":1,"lat":25.059087,"lng":121.562006},{"y":113,"d":"1130303","addr":"富錦街8號四樓之3","tp":2208.0,"up":75.13,"pk":0,"area":29.39,"t":"電梯大樓","age":47,"fl":"004/012","k":"房地","note":0,"lat":25.060214,"lng":121.550858},{"y":113,"d":"1130303","addr":"富錦街2號地下一層","tp":300.0,"up":18.28,"pk":1,"area":16.41,"t":"電梯大樓","age":47,"fl":"B01/012","k":"房地車","note":0,"lat":25.060301,"lng":121.550657},{"y":113,"d":"1130301","addr":"民生東路五段170號六樓之1","tp":2388.0,"up":88.74,"pk":0,"area":26.91,"t":"電梯大樓","age":45,"fl":"006/015","k":"房地","note":0,"lat":25.058275,"lng":121.562784},{"y":113,"d":"1130229","addr":"三民路43巷10號十樓之1","tp":5270.0,"up":86.37,"pk":1,"area":61.02,"t":"電梯大樓","age":17,"fl":"010/014","k":"房地車","note":0,"lat":25.056315,"lng":121.560808},{"y":113,"d":"1130228","addr":"富錦街108號三樓","tp":2528.0,"up":83.57,"pk":0,"area":30.25,"t":"公寓","age":56,"fl":"003/004","k":"房地","note":1,"lat":25.059615,"lng":121.552438},{"y":113,"d":"1130226","addr":"新中街6巷11號四樓","tp":3322.0,"up":81.66,"pk":0,"area":40.68,"t":"華廈","age":45,"fl":"004/007","k":"房地","note":0,"lat":25.058386,"lng":121.561055},{"y":113,"d":"1130225","addr":"三民路9號三樓之17","tp":3866.0,"up":72.18,"pk":0,"area":53.56,"t":"華廈","age":49,"fl":"003/008","k":"房地","note":1,"lat":25.053776,"lng":121.563565},{"y":113,"d":"1130224","addr":"健康路185巷15號六樓","tp":3188.0,"up":93.35,"pk":0,"area":34.15,"t":"華廈","age":32,"fl":"006/007","k":"房地","note":1,"lat":25.054958,"lng":121.56129},{"y":113,"d":"1130223","addr":"民生東路五段151號八樓之4","tp":1350.0,"up":85.28,"pk":0,"area":15.83,"t":"電梯大樓","age":41,"fl":"008/015","k":"房地","note":0,"lat":25.059087,"lng":121.562006},{"y":113,"d":"1130219","addr":"三民路107巷7號四樓之6","tp":3680.0,"up":78.36,"pk":0,"area":46.96,"t":"華廈","age":47,"fl":"004/007","k":"房地","note":0,"lat":25.057651,"lng":121.56316},{"y":113,"d":"1130218","addr":"民生東路五段162號十五樓","tp":2850.0,"up":80.06,"pk":0,"area":35.6,"t":"電梯大樓","age":45,"fl":"015/015","k":"房地","note":1,"lat":25.058445,"lng":121.562764},{"y":113,"d":"1130218","addr":"光復北路190巷40號七樓","tp":4320.0,"up":75.6,"pk":0,"area":57.14,"t":"華廈","age":27,"fl":"007/010","k":"房地","note":0,"lat":25.05434,"lng":121.553475},{"y":113,"d":"1130218","addr":"三民路107巷33號","tp":2800.0,"up":110.24,"pk":0,"area":25.4,"t":"公寓","age":52,"fl":"001/004","k":"房地","note":1,"lat":25.057529,"lng":121.561788},{"y":113,"d":"1130208","addr":"敦化北路165巷16號九樓","tp":3688.0,"up":91.67,"pk":0,"area":40.23,"t":"華廈","age":34,"fl":"009/009","k":"房地","note":0,"lat":25.054624,"lng":121.550923},{"y":113,"d":"1130208","addr":"民生東路五段170號四樓之2","tp":3020.0,"up":83.04,"pk":0,"area":36.37,"t":"電梯大樓","age":45,"fl":"004/015","k":"房地","note":1,"lat":25.058275,"lng":121.562784},{"y":113,"d":"1130206","addr":"民生東路四段80巷15弄11號八樓之1","tp":6128.0,"up":142.74,"pk":0,"area":53.41,"t":"電梯大樓","age":13,"fl":"008/014","k":"房地車","note":0,"lat":25.056326,"lng":121.554101},{"y":113,"d":"1130204","addr":"民生東路五段153號四樓之15","tp":1600.0,"up":102.7,"pk":0,"area":15.58,"t":"電梯大樓","age":41,"fl":"004/015","k":"房地","note":0,"lat":25.059101,"lng":121.562398},{"y":113,"d":"1130130","addr":"民生東路五段137巷6弄34號四樓","tp":2900.0,"up":79.76,"pk":0,"area":36.36,"t":"公寓","age":50,"fl":"004/004","k":"房地","note":1,"lat":25.060315,"lng":121.562966},{"y":113,"d":"1130127","addr":"民生東路五段153號十樓之1","tp":2050.0,"up":87.61,"pk":0,"area":23.4,"t":"電梯大樓","age":41,"fl":"010/015","k":"房地","note":0,"lat":25.059101,"lng":121.562398},{"y":113,"d":"1130127","addr":"延壽街330巷7弄2之1號","tp":2700.0,"up":79.02,"pk":0,"area":34.17,"t":"華廈","age":32,"fl":"001/007","k":"房地","note":1,"lat":25.055443,"lng":121.560825},{"y":113,"d":"1130124","addr":"民生東路五段153號六樓之7","tp":1280.0,"up":82.16,"pk":0,"area":15.58,"t":"電梯大樓","age":41,"fl":"006/015","k":"房地","note":0,"lat":25.059101,"lng":121.562398},{"y":113,"d":"1130122","addr":"民生東路五段144巷10號","tp":2770.0,"up":82.44,"pk":0,"area":33.6,"t":"電梯大樓","age":48,"fl":"001/012","k":"房地","note":1,"lat":25.058164,"lng":121.561934},{"y":113,"d":"1130122","addr":"延壽街151號三樓","tp":1950.0,"up":80.21,"pk":0,"area":24.31,"t":"公寓","age":50,"fl":"003/004","k":"房地","note":1,"lat":25.056929,"lng":121.563069},{"y":113,"d":"1130121","addr":"光復北路230巷4號五樓","tp":3600.0,"up":93.24,"pk":0,"area":38.61,"t":"華廈","age":46,"fl":"005/007","k":"房地","note":1,"lat":25.056331,"lng":121.555149},{"y":113,"d":"1130121","addr":"延壽街330巷17弄3號七樓","tp":3400.0,"up":80.51,"pk":0,"area":42.23,"t":"華廈","age":32,"fl":"007/007","k":"房地","note":0,"lat":25.054925,"lng":121.56097},{"y":113,"d":"1130121","addr":"健康路35巷34號五樓","tp":3105.0,"up":85.3,"pk":0,"area":36.4,"t":"電梯大樓","age":22,"fl":"005/013","k":"房地","note":0,"lat":25.055795,"lng":121.553814},{"y":113,"d":"1130120","addr":"民生東路五段170號十五樓之3","tp":2840.0,"up":73.39,"pk":0,"area":38.7,"t":"電梯大樓","age":45,"fl":"015/015","k":"房地","note":0,"lat":25.058275,"lng":121.562784},{"y":113,"d":"1130117","addr":"健康路15巷32號六樓","tp":4378.0,"up":90.94,"pk":0,"area":48.14,"t":"電梯大樓","age":22,"fl":"006/012","k":"房地","note":1,"lat":25.054895,"lng":121.553107},{"y":113,"d":"1130116","addr":"民生東路五段138巷9號十二樓之7","tp":3750.0,"up":77.77,"pk":0,"area":48.22,"t":"電梯大樓","age":48,"fl":"012/012","k":"房地","note":1,"lat":25.058073,"lng":121.561711},{"y":113,"d":"1130116","addr":"三民路107巷7號七樓之12","tp":2050.0,"up":88.59,"pk":0,"area":23.14,"t":"華廈","age":47,"fl":"007/007","k":"房地","note":0,"lat":25.057651,"lng":121.56316},{"y":113,"d":"1130114","addr":"光復北路230巷5號十五樓","tp":3300.0,"up":82.56,"pk":0,"area":39.97,"t":"電梯大樓","age":22,"fl":"015/018","k":"房地","note":0,"lat":25.056001,"lng":121.555129},{"y":113,"d":"1130107","addr":"三民路43巷2號二樓","tp":5050.0,"up":75.07,"pk":0,"area":67.27,"t":"電梯大樓","age":17,"fl":"002/014","k":"房地","note":1,"lat":25.056332,"lng":121.561703},{"y":113,"d":"1130107","addr":"健康路177之1號五樓","tp":2370.0,"up":94.38,"pk":1,"area":25.11,"t":"電梯大樓","age":31,"fl":"005/012","k":"房地車","note":0,"lat":25.054119,"lng":121.56091},{"y":113,"d":"1130106","addr":"民生東路五段153號三樓之5","tp":1345.0,"up":84.8,"pk":0,"area":15.86,"t":"電梯大樓","age":41,"fl":"003/015","k":"房地","note":1,"lat":25.059101,"lng":121.562398},{"y":113,"d":"1130104","addr":"民生東路四段80巷11弄3號四樓之4","tp":3480.0,"up":88.19,"pk":0,"area":39.46,"t":"華廈","age":47,"fl":"004/007","k":"房地","note":1,"lat":25.056722,"lng":121.553212},{"y":113,"d":"1130103","addr":"延壽街330巷8弄5號三樓","tp":5700.0,"up":87.12,"pk":1,"area":65.43,"t":"華廈","age":15,"fl":"003/010","k":"房地車","note":0,"lat":25.055684,"lng":121.559512},{"y":113,"d":"1130103","addr":"新中街11之1號","tp":198.0,"up":76.15,"pk":0,"area":2.6,"t":"公寓","age":46,"fl":"001/004","k":"房地","note":0,"lat":25.057512,"lng":121.560562},{"y":114,"d":"1141231","addr":"三民路107巷7號二樓之16","tp":1900.0,"up":91.0,"pk":0,"area":20.88,"t":"華廈","age":49,"fl":"002/007","k":"房地","note":1,"lat":25.057651,"lng":121.56316},{"y":114,"d":"1141228","addr":"民生東路五段69巷21弄14號六樓","tp":4000.0,"up":93.81,"pk":0,"area":42.64,"t":"華廈","age":44,"fl":"006/007","k":"房地","note":0,"lat":25.05977,"lng":121.557504},{"y":114,"d":"1141223","addr":"民生東路五段153號九樓之5","tp":2816.0,"up":88.83,"pk":0,"area":31.7,"t":"電梯大樓","age":43,"fl":"009/015","k":"房地","note":0,"lat":25.059101,"lng":121.562398},{"y":114,"d":"1141221","addr":"民生東路五段153號七樓之2","tp":1470.0,"up":94.35,"pk":0,"area":15.58,"t":"電梯大樓","age":43,"fl":"007/015","k":"房地","note":1,"lat":25.059101,"lng":121.562398},{"y":114,"d":"1141220","addr":"健康路55號六樓","tp":4860.0,"up":88.9,"pk":0,"area":54.67,"t":"電梯大樓","age":28,"fl":"006/015","k":"房地","note":1,"lat":25.053771,"lng":121.555669},{"y":114,"d":"1141217","addr":"延壽街330巷6號三樓之1","tp":5200.0,"up":91.39,"pk":1,"area":56.9,"t":"電梯大樓","age":17,"fl":"003/011","k":"房地車","note":0,"lat":25.056151,"lng":121.560078},{"y":114,"d":"1141216","addr":"健康路15巷36號六樓","tp":4530.0,"up":94.1,"pk":0,"area":48.14,"t":"電梯大樓","age":24,"fl":"006/012","k":"房地","note":1,"lat":25.055089,"lng":121.553092},{"y":114,"d":"1141215","addr":"三民路35巷1號二樓之2","tp":5388.0,"up":72.07,"pk":1,"area":74.76,"t":"電梯大樓","age":21,"fl":"002/013","k":"房地車","note":0,"lat":25.055315,"lng":121.563432},{"y":114,"d":"1141214","addr":"延壽街330巷17弄6號九樓","tp":2350.0,"up":86.33,"pk":0,"area":27.22,"t":"電梯大樓","age":33,"fl":"009/012","k":"房地","note":1,"lat":25.054673,"lng":121.560896},{"y":114,"d":"1141213","addr":"光復北路184號八樓","tp":5120.0,"up":84.45,"pk":0,"area":60.63,"t":"電梯大樓","age":28,"fl":"008/015","k":"房地","note":1,"lat":25.054053,"lng":121.555998},{"y":114,"d":"1141209","addr":"民生東路五段22號","tp":2930.0,"up":146.43,"pk":0,"area":20.01,"t":"華廈","age":45,"fl":"001/007","k":"房地","note":1,"lat":25.058225,"lng":121.556352},{"y":114,"d":"1141209","addr":"民生東路四段97巷1弄6號","tp":4300.0,"up":98.38,"pk":0,"area":43.71,"t":"公寓","age":56,"fl":"001/004","k":"房地","note":1,"lat":25.058506,"lng":121.551762},{"y":114,"d":"1141205","addr":"民生東路五段170號六樓之3","tp":3345.0,"up":86.12,"pk":0,"area":38.84,"t":"電梯大樓","age":47,"fl":"006/015","k":"房地","note":1,"lat":25.058275,"lng":121.562784},{"y":114,"d":"1141205","addr":"民生東路四段80巷15弄11號十樓之3","tp":5951.0,"up":145.02,"pk":0,"area":51.14,"t":"電梯大樓","age":15,"fl":"010/014","k":"房地車","note":0,"lat":25.056326,"lng":121.554101},{"y":114,"d":"1141201","addr":"民生東路五段138巷3號四樓之1","tp":2780.0,"up":89.1,"pk":0,"area":31.2,"t":"電梯大樓","age":50,"fl":"004/012","k":"房地","note":0,"lat":25.058468,"lng":121.561677},{"y":114,"d":"1141130","addr":"民生東路四段98號三樓","tp":3200.0,"up":87.41,"pk":0,"area":36.61,"t":"公寓","age":52,"fl":"003/004","k":"房地","note":0,"lat":25.058012,"lng":121.553802},{"y":114,"d":"1141129","addr":"光復北路190巷22號七樓","tp":4220.0,"up":82.7,"pk":0,"area":51.03,"t":"電梯大樓","age":28,"fl":"007/011","k":"房地","note":0,"lat":25.054359,"lng":121.554832},{"y":114,"d":"1141126","addr":"三民路43巷10號四樓之2","tp":5050.0,"up":82.76,"pk":1,"area":61.02,"t":"電梯大樓","age":19,"fl":"004/014","k":"房地車","note":1,"lat":25.056315,"lng":121.560808},{"y":114,"d":"1141124","addr":"民生東路五段138巷3號四樓之5","tp":3780.0,"up":95.17,"pk":0,"area":39.72,"t":"電梯大樓","age":50,"fl":"004/012","k":"房地","note":1,"lat":25.058468,"lng":121.561677},{"y":114,"d":"1141122","addr":"三民路101巷18號二樓","tp":2800.0,"up":79.5,"pk":0,"area":35.22,"t":"公寓","age":54,"fl":"002/004","k":"房地","note":0,"lat":25.057411,"lng":121.562612},{"y":114,"d":"1141118","addr":"富錦街359巷2弄40號","tp":6150.0,"up":131.35,"pk":0,"area":46.82,"t":"公寓","age":56,"fl":"001/004","k":"房地","note":1,"lat":25.061281,"lng":121.559855},{"y":114,"d":"1141116","addr":"民生東路五段18號四樓","tp":2480.0,"up":104.64,"pk":0,"area":23.7,"t":"公寓","age":43,"fl":"004/004","k":"房地","note":1,"lat":25.058221,"lng":121.556272},{"y":114,"d":"1141116","addr":"光復北路228號十五樓","tp":3666.0,"up":90.77,"pk":0,"area":40.39,"t":"電梯大樓","age":24,"fl":"015/018","k":"房地","note":1,"lat":25.056012,"lng":121.555403},{"y":114,"d":"1141115","addr":"民生東路五段97號三樓","tp":3160.0,"up":87.39,"pk":0,"area":36.16,"t":"公寓","age":56,"fl":"003/004","k":"房地","note":0,"lat":25.058813,"lng":121.559789},{"y":114,"d":"1141115","addr":"延壽街159號二樓","tp":2156.0,"up":79.18,"pk":0,"area":27.23,"t":"公寓","age":52,"fl":"002/004","k":"房地","note":0,"lat":25.0569,"lng":121.562695},{"y":114,"d":"1141114","addr":"敦化北路256號七樓","tp":18000.0,"up":120.32,"pk":0,"area":179.35,"t":"電梯大樓","age":9,"fl":"007/013","k":"房地車","note":0,"lat":25.060636,"lng":121.549903},{"y":114,"d":"1141114","addr":"光復北路210巷8號十五樓","tp":3230.0,"up":98.81,"pk":1,"area":32.69,"t":"電梯大樓","age":24,"fl":"015/018","k":"房地車","note":1,"lat":25.055249,"lng":121.555387},{"y":114,"d":"1141108","addr":"民生東路四段87號六樓","tp":3200.0,"up":90.78,"pk":0,"area":35.25,"t":"華廈","age":46,"fl":"006/007","k":"房地","note":1,"lat":25.058093,"lng":121.551806},{"y":114,"d":"1141102","addr":"富錦街478號四樓","tp":2470.0,"up":84.79,"pk":0,"area":29.13,"t":"公寓","age":54,"fl":"004/004","k":"房地","note":1,"lat":25.060774,"lng":121.562807},{"y":114,"d":"1141102","addr":"敦化北路165巷12號九樓","tp":3700.0,"up":110.32,"pk":1,"area":33.54,"t":"華廈","age":35,"fl":"009/009","k":"房地車","note":0,"lat":25.054636,"lng":121.550549},{"y":114,"d":"1141101","addr":"健康路15巷46號五樓","tp":3388.0,"up":94.19,"pk":0,"area":35.97,"t":"電梯大樓","age":24,"fl":"005/013","k":"房地","note":1,"lat":25.055482,"lng":121.553099},{"y":114,"d":"1141031","addr":"富錦街359巷2弄10號三樓","tp":3580.0,"up":76.46,"pk":0,"area":46.82,"t":"公寓","age":56,"fl":"003/004","k":"房地","note":0,"lat":25.061107,"lng":121.558575},{"y":114,"d":"1141031","addr":"民生東路四段80巷15弄11號五樓之2","tp":5898.0,"up":143.29,"pk":0,"area":53.37,"t":"電梯大樓","age":15,"fl":"005/014","k":"房地車","note":0,"lat":25.056326,"lng":121.554101},{"y":114,"d":"1141030","addr":"光復北路190巷9號十七樓","tp":3480.0,"up":103.29,"pk":0,"area":33.69,"t":"電梯大樓","age":24,"fl":"017/018","k":"房地","note":1,"lat":25.054729,"lng":121.555393},{"y":114,"d":"1141028","addr":"光復北路190巷25號九樓","tp":3650.0,"up":93.09,"pk":1,"area":39.21,"t":"電梯大樓","age":24,"fl":"009/018","k":"房地車","note":1,"lat":25.054786,"lng":121.554723},{"y":114,"d":"1141026","addr":"民生東路五段36巷6弄3之1號","tp":408.0,"up":63.95,"pk":0,"area":6.38,"t":"公寓","age":47,"fl":"001/004","k":"房地","note":0,"lat":25.057645,"lng":121.559909},{"y":114,"d":"1141026","addr":"健康路57號二樓","tp":4850.0,"up":79.8,"pk":0,"area":60.78,"t":"電梯大樓","age":28,"fl":"002/015","k":"房地","note":1,"lat":25.053893,"lng":121.555668},{"y":114,"d":"1141026","addr":"民生東路五段69巷4弄1號二樓","tp":4328.0,"up":111.92,"pk":0,"area":38.67,"t":"公寓","age":58,"fl":"002/004","k":"房地","note":1,"lat":25.06003,"lng":121.558292},{"y":114,"d":"1141017","addr":"民生東路五段38號二樓","tp":3900.0,"up":100.85,"pk":0,"area":38.67,"t":"公寓","age":56,"fl":"002/004","k":"房地","note":0,"lat":25.058221,"lng":121.557166},{"y":114,"d":"1141016","addr":"新中街6巷9號二樓","tp":3280.0,"up":78.69,"pk":0,"area":41.68,"t":"華廈","age":47,"fl":"002/007","k":"房地","note":0,"lat":25.058376,"lng":121.560978},{"y":114,"d":"1141016","addr":"民生東路四段97巷8弄1號四樓","tp":4150.0,"up":92.51,"pk":0,"area":44.86,"t":"公寓","age":52,"fl":"004/004","k":"房地","note":0,"lat":25.059497,"lng":121.552125},{"y":114,"d":"1141015","addr":"光復北路190巷46號","tp":4700.0,"up":82.38,"pk":0,"area":57.05,"t":"華廈","age":28,"fl":"001/010","k":"房地","note":1,"lat":25.054254,"lng":121.553303},{"y":114,"d":"1141013","addr":"民生東路四段112巷7弄17號二樓","tp":3500.0,"up":92.28,"pk":0,"area":37.93,"t":"華廈","age":45,"fl":"002/007","k":"房地","note":1,"lat":25.056712,"lng":121.555181},{"y":114,"d":"1141010","addr":"民生東路四段97巷6弄10號四樓","tp":3030.0,"up":94.42,"pk":0,"area":32.09,"t":"公寓","age":58,"fl":"004/004","k":"房地","note":0,"lat":25.059226,"lng":121.552717},{"y":114,"d":"1141004","addr":"民生東路四段120號二樓","tp":3178.0,"up":77.01,"pk":0,"area":41.27,"t":"公寓","age":52,"fl":"002/004","k":"房地","note":1,"lat":25.058089,"lng":121.554687},{"y":114,"d":"1141003","addr":"延壽街330巷16弄5號九樓之1","tp":5800.0,"up":90.81,"pk":1,"area":63.87,"t":"電梯大樓","age":17,"fl":"009/011","k":"房地車","note":1,"lat":25.055134,"lng":121.559328},{"y":114,"d":"1140927","addr":"民生東路五段138巷3號八樓之4","tp":1680.0,"up":97.45,"pk":0,"area":17.24,"t":"電梯大樓","age":50,"fl":"008/012","k":"房地","note":1,"lat":25.058468,"lng":121.561677},{"y":114,"d":"1140927","addr":"民生東路五段69巷1號六樓之5","tp":2812.0,"up":91.99,"pk":0,"area":30.57,"t":"華廈","age":46,"fl":"006/007","k":"房地","note":1,"lat":25.059027,"lng":121.558135},{"y":114,"d":"1140925","addr":"民權東路三段184巷1號二樓","tp":4000.0,"up":80.79,"pk":0,"area":49.51,"t":"華廈","age":39,"fl":"002/008","k":"房地","note":1,"lat":25.061346,"lng":121.549847},{"y":114,"d":"1140924","addr":"健康路185巷22號三樓","tp":1800.0,"up":83.41,"pk":1,"area":21.58,"t":"華廈","age":34,"fl":"003/007","k":"房地車","note":0,"lat":25.055206,"lng":121.561487},{"y":114,"d":"1140923","addr":"民生東路四段97巷2弄16號三樓","tp":3900.0,"up":75.67,"pk":0,"area":51.54,"t":"公寓","age":58,"fl":"003/004","k":"房地","note":1,"lat":25.058467,"lng":121.55311},{"y":114,"d":"1140921","addr":"民生東路五段151號六樓之4","tp":1677.0,"up":105.94,"pk":0,"area":15.83,"t":"電梯大樓","age":43,"fl":"006/015","k":"房地","note":1,"lat":25.059087,"lng":121.562006},{"y":114,"d":"1140910","addr":"延壽街330巷20弄11號二樓","tp":1600.0,"up":39.78,"pk":0,"area":40.22,"t":"公寓","age":49,"fl":"002/004","k":"房地","note":1,"lat":25.05441,"lng":121.559921},{"y":114,"d":"1140907","addr":"三民路43巷19號六樓之2","tp":5400.0,"up":72.92,"pk":1,"area":74.05,"t":"電梯大樓","age":21,"fl":"006/012","k":"房地車","note":0,"lat":25.055689,"lng":121.560603},{"y":114,"d":"1140906","addr":"民生東路四段80巷6弄8號三樓","tp":2933.0,"up":89.18,"pk":0,"area":32.89,"t":"公寓","age":56,"fl":"003/004","k":"房地","note":1,"lat":25.0567,"lng":121.552471},{"y":114,"d":"1140904","addr":"延壽街364號三樓","tp":2458.0,"up":80.01,"pk":0,"area":30.72,"t":"公寓","age":47,"fl":"003/005","k":"房地","note":1,"lat":25.056398,"lng":121.55859},{"y":114,"d":"1140902","addr":"敦化北路155巷100弄12號十七樓之1","tp":17500.0,"up":140.04,"pk":0,"area":151.53,"t":"電梯大樓","age":26,"fl":"017/017","k":"房地車","note":1,"lat":25.055085,"lng":121.552271},{"y":114,"d":"1140830","addr":"民生東路五段41號六樓","tp":3717.0,"up":82.22,"pk":0,"area":45.21,"t":"華廈","age":44,"fl":"006/007","k":"房地","note":1,"lat":25.058553,"lng":121.557215},{"y":114,"d":"1140830","addr":"民生東路四段97巷6弄8之1號四樓","tp":2485.0,"up":84.96,"pk":0,"area":29.25,"t":"公寓","age":48,"fl":"004/005","k":"房地","note":1,"lat":25.059213,"lng":121.552585},{"y":114,"d":"1140830","addr":"健康路189號九樓","tp":3480.0,"up":83.33,"pk":0,"area":41.76,"t":"電梯大樓","age":33,"fl":"009/012","k":"房地","note":1,"lat":25.054246,"lng":121.561787},{"y":114,"d":"1140828","addr":"光復北路210巷19號十二樓","tp":3650.0,"up":89.18,"pk":0,"area":40.93,"t":"電梯大樓","age":23,"fl":"012/018","k":"房地","note":1,"lat":25.055385,"lng":121.554367},{"y":114,"d":"1140827","addr":"三民路35巷3號二樓之3","tp":5288.0,"up":85.58,"pk":0,"area":61.79,"t":"電梯大樓","age":21,"fl":"002/013","k":"房地","note":0,"lat":25.055292,"lng":121.563124},{"y":114,"d":"1140827","addr":"健康路15巷8號五樓","tp":4720.0,"up":86.1,"pk":1,"area":54.82,"t":"電梯大樓","age":28,"fl":"005/013","k":"房地車","note":0,"lat":25.053768,"lng":121.55307},{"y":114,"d":"1140826","addr":"民生東路五段151號十樓之8","tp":2269.0,"up":96.97,"pk":0,"area":23.4,"t":"電梯大樓","age":43,"fl":"010/015","k":"房地","note":1,"lat":25.059087,"lng":121.562006},{"y":114,"d":"1140825","addr":"民生東路五段153號六樓之6","tp":1470.0,"up":92.69,"pk":0,"area":15.86,"t":"電梯大樓","age":43,"fl":"006/015","k":"房地","note":0,"lat":25.059101,"lng":121.562398},{"y":114,"d":"1140819","addr":"民生東路五段69巷3弄20號三樓","tp":2800.0,"up":85.44,"pk":0,"area":32.77,"t":"公寓","age":47,"fl":"003/005","k":"房地","note":1,"lat":25.059228,"lng":121.557685},{"y":114,"d":"1140817","addr":"光復北路210巷8號十七樓","tp":3210.0,"up":98.2,"pk":0,"area":32.69,"t":"電梯大樓","age":24,"fl":"017/018","k":"房地","note":1,"lat":25.055249,"lng":121.555387},{"y":114,"d":"1140817","addr":"健康路185巷15號四樓之1","tp":3608.0,"up":93.35,"pk":0,"area":38.65,"t":"華廈","age":33,"fl":"004/007","k":"房地","note":1,"lat":25.054958,"lng":121.56129},{"y":114,"d":"1140815","addr":"光復北路185號十四樓","tp":5950.0,"up":88.27,"pk":1,"area":67.41,"t":"電梯大樓","age":37,"fl":"014/017","k":"房地車","note":1,"lat":25.058748,"lng":121.555314},{"y":114,"d":"1140813","addr":"民生東路五段137巷2號十樓之1","tp":4122.0,"up":62.53,"pk":0,"area":65.92,"t":"電梯大樓","age":49,"fl":"010/012","k":"房地","note":1,"lat":25.059214,"lng":121.561606},{"y":114,"d":"1140812","addr":"延壽街330巷13號七樓","tp":2960.0,"up":76.94,"pk":0,"area":38.47,"t":"華廈","age":33,"fl":"007/007","k":"房地","note":1,"lat":25.05501,"lng":121.560521},{"y":114,"d":"1140812","addr":"民生東路五段151號十一樓之15","tp":1386.0,"up":88.96,"pk":0,"area":15.58,"t":"電梯大樓","age":43,"fl":"011/015","k":"房地","note":1,"lat":25.059087,"lng":121.562006},{"y":114,"d":"1140811","addr":"健康路15巷30號五樓","tp":4325.0,"up":89.82,"pk":0,"area":48.15,"t":"電梯大樓","age":24,"fl":"005/012","k":"房地","note":0,"lat":25.054816,"lng":121.553113},{"y":114,"d":"1140810","addr":"民生東路五段151號十四樓之6","tp":1650.0,"up":104.04,"pk":0,"area":15.86,"t":"電梯大樓","age":43,"fl":"014/015","k":"房地","note":0,"lat":25.059087,"lng":121.562006},{"y":114,"d":"1140804","addr":"新中街46號七樓之1","tp":1060.0,"up":100.0,"pk":0,"area":10.6,"t":"華廈","age":47,"fl":"007/007","k":"房地","note":0,"lat":25.060902,"lng":121.560431},{"y":114,"d":"1140802","addr":"延壽街369號","tp":5400.0,"up":149.34,"pk":0,"area":36.16,"t":"公寓","age":56,"fl":"001/004","k":"房地","note":1,"lat":25.05661,"lng":121.558372},{"y":114,"d":"1140730","addr":"民生東路五段120號七樓之4","tp":3800.0,"up":86.36,"pk":0,"area":44.0,"t":"華廈","age":47,"fl":"007/007","k":"房地","note":1,"lat":25.058571,"lng":121.561068},{"y":114,"d":"1140728","addr":"民生東路四段81號七樓","tp":2760.0,"up":78.3,"pk":0,"area":35.25,"t":"華廈","age":46,"fl":"007/007","k":"房地","note":1,"lat":25.05807,"lng":121.551582},{"y":114,"d":"1140727","addr":"新中街2巷15號二樓","tp":3180.0,"up":87.94,"pk":0,"area":36.16,"t":"公寓","age":56,"fl":"002/004","k":"房地","note":1,"lat":25.057174,"lng":121.561325},{"y":114,"d":"1140720","addr":"民生東路四段80巷15弄11號十樓之1","tp":6370.0,"up":146.0,"pk":0,"area":55.48,"t":"電梯大樓","age":15,"fl":"010/014","k":"房地車","note":0,"lat":25.056326,"lng":121.554101},{"y":114,"d":"1140713","addr":"民生東路五段36巷8弄64號三樓","tp":4000.0,"up":103.44,"pk":0,"area":38.67,"t":"公寓","age":55,"fl":"003/004","k":"房地","note":1,"lat":25.057164,"lng":121.560498},{"y":114,"d":"1140706","addr":"敦化北路155巷66弄33號","tp":2508.0,"up":119.26,"pk":0,"area":21.03,"t":"公寓","age":57,"fl":"001/004","k":"房地","note":1,"lat":25.055021,"lng":121.550453},{"y":114,"d":"1140629","addr":"健康路15巷58號十樓","tp":3188.0,"up":86.54,"pk":0,"area":36.84,"t":"電梯大樓","age":23,"fl":"010/013","k":"房地","note":1,"lat":25.055751,"lng":121.553231},{"y":114,"d":"1140628","addr":"民生東路五段69巷21弄16號五樓","tp":3860.0,"up":90.0,"pk":0,"area":42.89,"t":"華廈","age":44,"fl":"005/007","k":"房地","note":1,"lat":25.059762,"lng":121.557392},{"y":114,"d":"1140627","addr":"民生東路五段39號三樓之1","tp":4250.0,"up":89.81,"pk":0,"area":51.95,"t":"華廈","age":44,"fl":"003/007","k":"房地車","note":1,"lat":25.058589,"lng":121.557061},{"y":114,"d":"1140625","addr":"三民路43巷15號三樓","tp":5100.0,"up":69.66,"pk":1,"area":73.21,"t":"電梯大樓","age":21,"fl":"003/012","k":"房地車","note":0,"lat":25.055679,"lng":121.561259},{"y":114,"d":"1140620","addr":"三民路29巷3號十一樓之3","tp":5780.0,"up":91.3,"pk":1,"area":63.31,"t":"電梯大樓","age":21,"fl":"011/013","k":"房地車","note":1,"lat":25.054554,"lng":121.563215},{"y":114,"d":"1140619","addr":"民生東路四段110號三樓之1","tp":2300.0,"up":99.61,"pk":0,"area":23.09,"t":"公寓","age":51,"fl":"003/004","k":"房地","note":1,"lat":25.058045,"lng":121.554284},{"y":114,"d":"1140618","addr":"民生東路四段97巷2弄29號三樓","tp":3800.0,"up":87.62,"pk":0,"area":43.37,"t":"公寓","age":57,"fl":"003/004","k":"房地","note":0,"lat":25.058676,"lng":121.553756},{"y":114,"d":"1140615","addr":"三民路95巷8號四樓","tp":2380.0,"up":103.52,"pk":0,"area":22.99,"t":"公寓","age":51,"fl":"004/004","k":"房地","note":1,"lat":25.057158,"lng":121.56308},{"y":114,"d":"1140614","addr":"光復北路183之1號十樓","tp":5750.0,"up":101.09,"pk":1,"area":56.88,"t":"電梯大樓","age":37,"fl":"010/017","k":"房地車","note":1,"lat":25.051324,"lng":121.557737},{"y":114,"d":"1140613","addr":"民生東路五段137巷4弄3號三樓","tp":2750.0,"up":75.2,"pk":0,"area":36.57,"t":"公寓","age":53,"fl":"003/004","k":"房地","note":1,"lat":25.05989,"lng":121.561673},{"y":114,"d":"1140611","addr":"民生東路五段137巷2號八樓之3","tp":3400.0,"up":86.91,"pk":0,"area":39.12,"t":"電梯大樓","age":48,"fl":"008/012","k":"房地","note":1,"lat":25.059214,"lng":121.561606},{"y":114,"d":"1140610","addr":"富錦街409號四樓","tp":3570.0,"up":90.04,"pk":0,"area":39.65,"t":"華廈","age":47,"fl":"004/007","k":"房地","note":1,"lat":25.060854,"lng":121.560586},{"y":114,"d":"1140609","addr":"民生東路五段69巷1弄24號五樓","tp":3060.0,"up":101.06,"pk":0,"area":30.28,"t":"華廈","age":46,"fl":"005/007","k":"房地","note":0,"lat":25.058806,"lng":121.557387},{"y":114,"d":"1140608","addr":"敦化北路155巷15號二樓","tp":4250.0,"up":86.1,"pk":1,"area":49.36,"t":"華廈","age":30,"fl":"002/006","k":"房地車","note":1,"lat":25.054213,"lng":121.550771},{"y":114,"d":"1140607","addr":"光復北路177巷6號五樓","tp":2740.0,"up":110.57,"pk":0,"area":24.78,"t":"華廈","age":42,"fl":"005/007","k":"房地","note":0,"lat":25.057778,"lng":121.555845},{"y":114,"d":"1140606","addr":"敦化北路155巷88號","tp":5850.0,"up":108.7,"pk":1,"area":53.82,"t":"華廈","age":22,"fl":"001/008","k":"房地車","note":0,"lat":25.054611,"lng":121.551833},{"y":114,"d":"1140604","addr":"敦化北路145巷12號七樓","tp":15261.0,"up":179.3,"pk":0,"area":116.98,"t":"電梯大樓","age":0,"fl":"007/011","k":"房地車","note":1,"lat":25.053898,"lng":121.550465},{"y":114,"d":"1140603","addr":"民生東路四段77號三樓","tp":3811.0,"up":89.84,"pk":0,"area":50.68,"t":"華廈","age":46,"fl":"003/007","k":"房地車","note":1,"lat":25.058054,"lng":121.551411},{"y":114,"d":"1140603","addr":"三民路107巷30號三樓","tp":2460.0,"up":82.08,"pk":0,"area":29.97,"t":"公寓","age":52,"fl":"003/004","k":"房地","note":1,"lat":25.057643,"lng":121.561952},{"y":114,"d":"1140531","addr":"光復北路177巷6號六樓","tp":2780.0,"up":112.19,"pk":0,"area":24.78,"t":"華廈","age":42,"fl":"006/007","k":"房地","note":1,"lat":25.057778,"lng":121.555845},{"y":114,"d":"1140529","addr":"延壽街332號十樓之2","tp":5520.0,"up":86.26,"pk":1,"area":63.99,"t":"電梯大樓","age":16,"fl":"010/011","k":"房地車","note":1,"lat":25.056447,"lng":121.559878},{"y":114,"d":"1140526","addr":"三民路43巷11號十三樓之3","tp":5840.0,"up":80.0,"pk":1,"area":73.0,"t":"電梯大樓","age":21,"fl":"013/014","k":"房地車","note":0,"lat":25.05572,"lng":121.561754},{"y":114,"d":"1140520","addr":"民生東路四段80巷15弄11號十一樓之3","tp":5828.0,"up":140.22,"pk":0,"area":51.14,"t":"電梯大樓","age":14,"fl":"011/014","k":"房地車","note":0,"lat":25.056326,"lng":121.554101},{"y":114,"d":"1140519","addr":"民生東路五段153號二樓之10","tp":1310.0,"up":85.06,"pk":0,"area":15.4,"t":"電梯大樓","age":42,"fl":"002/015","k":"房地","note":1,"lat":25.059101,"lng":121.562398},{"y":114,"d":"1140518","addr":"三民路113巷20號二樓之1","tp":2534.0,"up":74.99,"pk":0,"area":33.79,"t":"電梯大樓","age":45,"fl":"002/012","k":"房地","note":1,"lat":25.05806,"lng":121.562173},{"y":114,"d":"1140517","addr":"光復北路210巷47號二樓","tp":3080.0,"up":84.76,"pk":0,"area":36.34,"t":"電梯大樓","age":23,"fl":"002/013","k":"房地","note":1,"lat":25.055315,"lng":121.553197},{"y":114,"d":"1140515","addr":"三民路95巷15號四樓","tp":2160.0,"up":79.47,"pk":0,"area":27.18,"t":"公寓","age":52,"fl":"004/004","k":"房地","note":1,"lat":25.057057,"lng":121.562792},{"y":114,"d":"1140515","addr":"民生東路五段69巷1號四樓之3","tp":1138.0,"up":104.79,"pk":0,"area":10.86,"t":"華廈","age":46,"fl":"004/007","k":"房地","note":1,"lat":25.059027,"lng":121.558135},{"y":114,"d":"1140513","addr":"民生東路五段153號三樓之12","tp":1320.0,"up":83.23,"pk":0,"area":15.86,"t":"電梯大樓","age":42,"fl":"003/015","k":"房地","note":1,"lat":25.059101,"lng":121.562398},{"y":114,"d":"1140513","addr":"光復北路190巷14號六樓","tp":5000.0,"up":78.84,"pk":0,"area":63.42,"t":"電梯大樓","age":28,"fl":"006/012","k":"房地","note":1,"lat":25.054457,"lng":121.555269},{"y":114,"d":"1140504","addr":"光復北路177巷9號二樓","tp":3068.0,"up":81.23,"pk":0,"area":37.77,"t":"公寓","age":51,"fl":"002/004","k":"房地","note":1,"lat":25.058002,"lng":121.555869},{"y":114,"d":"1140429","addr":"光復北路228號二樓","tp":3508.0,"up":86.85,"pk":0,"area":40.39,"t":"電梯大樓","age":23,"fl":"002/018","k":"房地","note":1,"lat":25.056012,"lng":121.555403},{"y":114,"d":"1140427","addr":"三民路43巷8號十二樓","tp":5840.0,"up":86.2,"pk":0,"area":67.75,"t":"電梯大樓","age":18,"fl":"012/014","k":"房地","note":0,"lat":25.056338,"lng":121.561131},{"y":114,"d":"1140427","addr":"三民路167巷30號三樓","tp":2525.0,"up":88.26,"pk":0,"area":28.61,"t":"公寓","age":50,"fl":"003/004","k":"房地","note":0,"lat":25.06157,"lng":121.561671},{"y":114,"d":"1140424","addr":"健康路202號三樓","tp":1850.0,"up":63.12,"pk":0,"area":29.31,"t":"公寓","age":53,"fl":"003/004","k":"房地","note":0,"lat":25.053803,"lng":121.560246},{"y":114,"d":"1140422","addr":"敦化北路199巷16弄18號五樓","tp":4600.0,"up":107.78,"pk":0,"area":42.68,"t":"華廈","age":39,"fl":"005/007","k":"房地","note":0,"lat":25.055985,"lng":121.550869},{"y":114,"d":"1140419","addr":"延壽街325號二樓","tp":2550.0,"up":70.52,"pk":0,"area":36.16,"t":"公寓","age":56,"fl":"002/004","k":"房地","note":0,"lat":25.056793,"lng":121.560462},{"y":114,"d":"1140419","addr":"民生東路五段138巷9號六樓之7","tp":3560.0,"up":73.83,"pk":0,"area":48.22,"t":"電梯大樓","age":49,"fl":"006/012","k":"房地","note":1,"lat":25.058073,"lng":121.561711},{"y":114,"d":"1140418","addr":"健康路254號三樓","tp":2950.0,"up":71.17,"pk":0,"area":41.45,"t":"公寓","age":57,"fl":"003/004","k":"房地","note":0,"lat":25.053877,"lng":121.562571},{"y":114,"d":"1140416","addr":"延壽街402巷1弄12號五樓","tp":2140.0,"up":76.57,"pk":0,"area":27.95,"t":"公寓","age":47,"fl":"005/005","k":"房地","note":1,"lat":25.055914,"lng":121.557703},{"y":114,"d":"1140414","addr":"民生東路五段137巷6弄38號四樓","tp":2186.0,"up":60.12,"pk":0,"area":36.36,"t":"公寓","age":51,"fl":"004/004","k":"房地","note":1,"lat":25.060327,"lng":121.563099},{"y":114,"d":"1140414","addr":"民生東路五段27巷7弄2號","tp":8800.0,"up":0.0,"pk":0,"area":103.04,"t":"透天厝","age":38,"fl":"全/全","k":"房地","note":0,"lat":25.059755,"lng":121.55667},{"y":114,"d":"1140412","addr":"健康路177號","tp":2300.0,"up":89.67,"pk":0,"area":25.65,"t":"電梯大樓","age":32,"fl":"001/012","k":"房地","note":1,"lat":25.054247,"lng":121.560948},{"y":114,"d":"1140412","addr":"敦化北路165巷21號五樓","tp":15600.0,"up":107.49,"pk":1,"area":145.13,"t":"電梯大樓","age":18,"fl":"005/012","k":"房地車","note":1,"lat":25.054886,"lng":121.551425},{"y":114,"d":"1140410","addr":"三民路35巷5號九樓之1","tp":5750.0,"up":76.0,"pk":1,"area":75.66,"t":"電梯大樓","age":21,"fl":"009/013","k":"房地車","note":0,"lat":25.055269,"lng":121.562829},{"y":114,"d":"1140408","addr":"民生東路四段80巷1弄13號四樓","tp":3120.0,"up":96.24,"pk":0,"area":32.42,"t":"公寓","age":51,"fl":"004/004","k":"房地","note":1,"lat":25.057785,"lng":121.553861},{"y":114,"d":"1140402","addr":"民生東路五段143號十五樓","tp":1180.0,"up":100.68,"pk":0,"area":11.72,"t":"電梯大樓","age":42,"fl":"015/015","k":"房地","note":1,"lat":25.059014,"lng":121.561932},{"y":114,"d":"1140401","addr":"延壽街330巷9號五樓","tp":3200.0,"up":85.63,"pk":0,"area":37.37,"t":"華廈","age":33,"fl":"005/007","k":"房地","note":1,"lat":25.055185,"lng":121.560503},{"y":114,"d":"1140330","addr":"光復北路230巷5號十八樓","tp":3748.0,"up":93.77,"pk":0,"area":39.97,"t":"電梯大樓","age":23,"fl":"018/018","k":"房地","note":1,"lat":25.056001,"lng":121.555129},{"y":114,"d":"1140329","addr":"民生東路四段112巷7弄1號四樓","tp":3280.0,"up":81.82,"pk":0,"area":40.09,"t":"公寓","age":47,"fl":"004/005","k":"房地","note":1,"lat":25.056721,"lng":121.554551},{"y":114,"d":"1140327","addr":"敦化北路165巷8號八樓","tp":3180.0,"up":87.97,"pk":0,"area":36.15,"t":"華廈","age":35,"fl":"008/009","k":"房地","note":0,"lat":25.054641,"lng":121.550387},{"y":114,"d":"1140323","addr":"三民路43巷12號十四樓之1","tp":5840.0,"up":86.21,"pk":1,"area":67.74,"t":"電梯大樓","age":18,"fl":"014/014","k":"房地車","note":0,"lat":25.056246,"lng":121.560546},{"y":114,"d":"1140323","addr":"光復北路190巷10號七樓","tp":4800.0,"up":75.71,"pk":0,"area":63.4,"t":"電梯大樓","age":28,"fl":"007/012","k":"房地","note":1,"lat":25.0545,"lng":121.555439},{"y":114,"d":"1140318","addr":"光復北路180號三樓","tp":4750.0,"up":77.92,"pk":0,"area":60.96,"t":"電梯大樓","age":28,"fl":"003/015","k":"房地","note":1,"lat":25.053868,"lng":121.556006},{"y":114,"d":"1140317","addr":"民生東路五段137巷4弄8號三樓","tp":3168.0,"up":83.0,"pk":0,"area":38.17,"t":"電梯大樓","age":42,"fl":"003/015","k":"房地","note":1,"lat":25.059663,"lng":121.561903},{"y":114,"d":"1140317","addr":"民生東路五段122號五樓之4","tp":3913.0,"up":85.89,"pk":0,"area":45.56,"t":"華廈","age":46,"fl":"005/007","k":"房地","note":0,"lat":25.058576,"lng":121.561112},{"y":114,"d":"1140316","addr":"新中街4巷10號二樓","tp":3100.0,"up":85.73,"pk":0,"area":36.16,"t":"公寓","age":55,"fl":"002/004","k":"房地","note":0,"lat":25.057543,"lng":121.561124},{"y":114,"d":"1140314","addr":"三民路101巷11號二樓","tp":2180.0,"up":91.87,"pk":0,"area":23.73,"t":"公寓","age":51,"fl":"002/004","k":"房地","note":0,"lat":25.057236,"lng":121.562888},{"y":114,"d":"1140313","addr":"民生東路五段39號七樓之1","tp":3850.0,"up":90.46,"pk":0,"area":42.56,"t":"華廈","age":44,"fl":"007/007","k":"房地","note":1,"lat":25.058589,"lng":121.557061},{"y":114,"d":"1140312","addr":"敦化北路165巷6號八樓","tp":3800.0,"up":105.12,"pk":0,"area":36.15,"t":"華廈","age":35,"fl":"008/009","k":"房地","note":1,"lat":25.054644,"lng":121.550275},{"y":114,"d":"1140311","addr":"民生東路四段53號六樓","tp":3880.0,"up":84.68,"pk":0,"area":45.82,"t":"華廈","age":43,"fl":"006/007","k":"房地","note":0,"lat":25.057963,"lng":121.550405},{"y":114,"d":"1140310","addr":"民生東路五段151號七樓之13","tp":1550.0,"up":97.92,"pk":0,"area":15.83,"t":"電梯大樓","age":42,"fl":"007/015","k":"房地","note":1,"lat":25.059087,"lng":121.562006},{"y":114,"d":"1140309","addr":"健康路189號","tp":2800.0,"up":109.63,"pk":0,"area":25.54,"t":"電梯大樓","age":32,"fl":"001/012","k":"房地","note":1,"lat":25.054246,"lng":121.561787},{"y":114,"d":"1140308","addr":"民生東路五段49號四樓","tp":2338.0,"up":79.36,"pk":0,"area":29.46,"t":"公寓","age":52,"fl":"004/004","k":"房地","note":1,"lat":25.058577,"lng":121.557509},{"y":114,"d":"1140308","addr":"三民路43巷8號十二樓之1","tp":5840.0,"up":85.96,"pk":1,"area":67.94,"t":"電梯大樓","age":18,"fl":"012/014","k":"房地車","note":0,"lat":25.056338,"lng":121.561131},{"y":114,"d":"1140307","addr":"民生東路五段145號四樓","tp":4806.0,"up":80.3,"pk":0,"area":67.41,"t":"電梯大樓","age":42,"fl":"004/015","k":"房地車","note":1,"lat":25.059021,"lng":121.562053},{"y":114,"d":"1140307","addr":"民生東路五段138巷9號六樓之1","tp":2970.0,"up":95.47,"pk":0,"area":31.11,"t":"電梯大樓","age":49,"fl":"006/012","k":"房地","note":1,"lat":25.058073,"lng":121.561711},{"y":114,"d":"1140304","addr":"三民路107巷7號七樓之1","tp":1640.0,"up":79.73,"pk":0,"area":20.57,"t":"華廈","age":48,"fl":"007/007","k":"房地","note":1,"lat":25.057651,"lng":121.56316},{"y":114,"d":"1140301","addr":"健康路185巷16號七樓","tp":3550.0,"up":87.35,"pk":0,"area":40.64,"t":"華廈","age":33,"fl":"007/007","k":"房地","note":1,"lat":25.054967,"lng":121.561554},{"y":114,"d":"1140226","addr":"延壽街330巷17弄18之1號八樓","tp":3530.0,"up":80.72,"pk":0,"area":43.73,"t":"電梯大樓","age":32,"fl":"008/012","k":"房地","note":1,"lat":25.054741,"lng":121.562011},{"y":114,"d":"1140225","addr":"三民路35巷1號五樓","tp":5500.0,"up":72.92,"pk":1,"area":75.42,"t":"電梯大樓","age":20,"fl":"005/013","k":"房地車","note":0,"lat":25.055315,"lng":121.563432},{"y":114,"d":"1140222","addr":"富錦街394號三樓","tp":3600.0,"up":98.44,"pk":0,"area":36.57,"t":"公寓","age":50,"fl":"003/004","k":"房地","note":1,"lat":25.060522,"lng":121.559848},{"y":114,"d":"1140219","addr":"三民路155巷20號","tp":4928.0,"up":103.01,"pk":0,"area":47.85,"t":"公寓","age":49,"fl":"001/004","k":"房地","note":1,"lat":25.061218,"lng":121.561928},{"y":114,"d":"1140217","addr":"富錦街359巷2弄32號三樓","tp":3810.0,"up":81.38,"pk":0,"area":46.82,"t":"公寓","age":55,"fl":"003/004","k":"房地","note":1,"lat":25.061238,"lng":121.55951},{"y":114,"d":"1140216","addr":"民生東路五段137巷4弄14號十三樓","tp":3380.0,"up":74.63,"pk":0,"area":45.29,"t":"電梯大樓","age":42,"fl":"013/015","k":"房地","note":1,"lat":25.059743,"lng":121.562186},{"y":114,"d":"1140216","addr":"民生東路五段151號十一樓之16","tp":2160.0,"up":92.31,"pk":0,"area":23.4,"t":"電梯大樓","age":42,"fl":"011/015","k":"房地","note":1,"lat":25.059087,"lng":121.562006},{"y":114,"d":"1140216","addr":"民生東路五段170號九樓之3","tp":3200.0,"up":82.69,"pk":0,"area":38.7,"t":"電梯大樓","age":46,"fl":"009/015","k":"房地","note":1,"lat":25.058275,"lng":121.562784},{"y":114,"d":"1140215","addr":"民生東路五段69巷1弄35號二樓","tp":2700.0,"up":83.75,"pk":0,"area":32.24,"t":"公寓","age":48,"fl":"002/004","k":"房地","note":1,"lat":25.058964,"lng":121.557107},{"y":114,"d":"1140210","addr":"延壽街408號四樓","tp":2600.0,"up":86.15,"pk":0,"area":30.18,"t":"公寓","age":47,"fl":"004/005","k":"房地","note":1,"lat":25.056268,"lng":121.556945},{"y":114,"d":"1140210","addr":"三民路95巷8號二樓","tp":1680.0,"up":73.08,"pk":0,"area":22.99,"t":"公寓","age":51,"fl":"002/004","k":"房地","note":0,"lat":25.057158,"lng":121.56308},{"y":114,"d":"1140210","addr":"民生東路五段153號十三樓之10","tp":1555.0,"up":99.81,"pk":0,"area":15.58,"t":"電梯大樓","age":42,"fl":"013/015","k":"房地","note":0,"lat":25.059101,"lng":121.562398},{"y":114,"d":"1140121","addr":"民生東路四段80巷15弄11號八樓之3","tp":5740.0,"up":140.01,"pk":0,"area":51.14,"t":"電梯大樓","age":14,"fl":"008/014","k":"房地車","note":0,"lat":25.056326,"lng":121.554101},{"y":114,"d":"1140119","addr":"民生東路五段27號五樓","tp":1880.0,"up":102.34,"pk":0,"area":18.37,"t":"華廈","age":7,"fl":"005/007","k":"房地","note":1,"lat":25.05848,"lng":121.556256},{"y":114,"d":"1140118","addr":"敦化北路303號九樓之3","tp":800.0,"up":87.91,"pk":0,"area":9.1,"t":"電梯大樓","age":48,"fl":"009/012","k":"房地","note":0,"lat":25.05838,"lng":121.549626},{"y":114,"d":"1140118","addr":"敦化北路165巷9號二樓","tp":4420.0,"up":93.35,"pk":0,"area":47.35,"t":"華廈","age":34,"fl":"002/006","k":"房地","note":0,"lat":25.054848,"lng":121.55056},{"y":114,"d":"1140116","addr":"延壽街330巷18號八樓之2","tp":5500.0,"up":86.11,"pk":1,"area":63.87,"t":"電梯大樓","age":16,"fl":"008/011","k":"房地車","note":1,"lat":25.055204,"lng":121.560145},{"y":114,"d":"1140115","addr":"三民路167巷34號","tp":3200.0,"up":119.14,"pk":0,"area":26.86,"t":"公寓","age":50,"fl":"001/004","k":"房地","note":1,"lat":25.061543,"lng":121.561477},{"y":114,"d":"1140105","addr":"民生東路五段151號十三樓之15","tp":1308.0,"up":83.95,"pk":0,"area":15.58,"t":"電梯大樓","age":42,"fl":"013/015","k":"房地","note":0,"lat":25.059087,"lng":121.562006},{"y":114,"d":"1140105","addr":"光復北路230巷31號六樓","tp":3800.0,"up":91.65,"pk":0,"area":41.46,"t":"電梯大樓","age":23,"fl":"006/018","k":"房地","note":1,"lat":25.055965,"lng":121.554248},{"y":114,"d":"1140104","addr":"光復北路230巷51號七樓","tp":3140.0,"up":87.29,"pk":0,"area":35.97,"t":"電梯大樓","age":23,"fl":"007/013","k":"房地","note":1,"lat":25.056058,"lng":121.553324},{"y":114,"d":"1140102","addr":"民生東路五段137巷2號九樓之8","tp":2100.0,"up":84.34,"pk":1,"area":24.9,"t":"電梯大樓","age":48,"fl":"009/012","k":"房地車","note":0,"lat":25.059214,"lng":121.561606},{"y":115,"d":"1150319","addr":"光復北路230巷6號地下室","tp":6150.0,"up":59.92,"pk":0,"area":102.63,"t":"華廈","age":48,"fl":"B00/007","k":"房地","note":0,"lat":25.056332,"lng":121.555106},{"y":115,"d":"1150324","addr":"民生東路五段137巷2號八樓之1","tp":4022.0,"up":61.45,"pk":0,"area":65.45,"t":"電梯大樓","age":49,"fl":"008/012","k":"房地","note":0,"lat":25.059214,"lng":121.561606},{"y":115,"d":"1150421","addr":"民生東路五段36巷8弄13號二樓","tp":2315.0,"up":67.14,"pk":0,"area":34.48,"t":"公寓","age":48,"fl":"002/004","k":"房地","note":0,"lat":25.057334,"lng":121.559892},{"y":115,"d":"1150423","addr":"三民路107巷9號二樓","tp":2330.0,"up":70.93,"pk":0,"area":32.85,"t":"公寓","age":53,"fl":"002/004","k":"房地","note":1,"lat":25.057642,"lng":121.563005},{"y":115,"d":"1150526","addr":"三民路113巷16號","tp":5358.0,"up":71.79,"pk":0,"area":74.63,"t":"華廈","age":43,"fl":"001/007","k":"房地","note":1,"lat":25.058058,"lng":121.562365},{"y":115,"d":"1150326","addr":"三民路35巷1號十二樓之3","tp":5600.0,"up":74.76,"pk":1,"area":74.91,"t":"電梯大樓","age":22,"fl":"012/013","k":"房地車","note":0,"lat":25.055315,"lng":121.563432},{"y":115,"d":"1150718","addr":"三民路167巷26號四樓","tp":2400.0,"up":75.54,"pk":0,"area":31.77,"t":"公寓","age":51,"fl":"004/004","k":"房地","note":0,"lat":25.061583,"lng":121.561818},{"y":115,"d":"1150828","addr":"民生東路五段143號五樓","tp":4290.0,"up":75.55,"pk":0,"area":56.78,"t":"電梯大樓","age":44,"fl":"005/015","k":"房地","note":0,"lat":25.059014,"lng":121.561932},{"y":115,"d":"1150208","addr":"民生東路四段120號四樓","tp":3118.0,"up":75.55,"pk":0,"area":41.27,"t":"公寓","age":52,"fl":"004/004","k":"房地","note":1,"lat":25.058089,"lng":121.554687},{"y":115,"d":"1150817","addr":"民生東路四段97巷2弄16號三樓","tp":1950.0,"up":75.67,"pk":0,"area":25.77,"t":"公寓","age":59,"fl":"003/004","k":"房地","note":1,"lat":25.058467,"lng":121.55311},{"y":115,"d":"1150412","addr":"民生東路五段137巷4弄12號十三樓","tp":4200.0,"up":75.69,"pk":0,"area":55.49,"t":"電梯大樓","age":43,"fl":"013/015","k":"房地","note":0,"lat":25.059736,"lng":121.562086},{"y":115,"d":"1150623","addr":"民生東路五段36巷8弄9號六樓之1","tp":2550.0,"up":75.89,"pk":0,"area":33.6,"t":"華廈","age":45,"fl":"006/007","k":"房地","note":1,"lat":25.057341,"lng":121.559619},{"y":115,"d":"1150816","addr":"延壽街356巷2弄2號四樓","tp":2938.0,"up":76.04,"pk":0,"area":38.64,"t":"公寓","age":48,"fl":"004/005","k":"房地","note":0,"lat":25.056178,"lng":121.55883},{"y":115,"d":"1150512","addr":"民生東路五段28號二樓","tp":2580.0,"up":77.45,"pk":0,"area":33.31,"t":"華廈","age":45,"fl":"002/007","k":"房地","note":1,"lat":25.058235,"lng":121.556471},{"y":115,"d":"1150609","addr":"民生東路五段151號七樓之6","tp":2450.0,"up":77.9,"pk":0,"area":31.45,"t":"電梯大樓","age":43,"fl":"007/015","k":"房地","note":0,"lat":25.059087,"lng":121.562006},{"y":115,"d":"1151012","addr":"富錦街387號三樓","tp":3730.0,"up":79.67,"pk":0,"area":46.82,"t":"公寓","age":57,"fl":"003/004","k":"房地","note":1,"lat":25.060775,"lng":121.559364},{"y":115,"d":"1150806","addr":"民生東路五段137巷2之2號三樓","tp":2712.0,"up":79.81,"pk":0,"area":33.98,"t":"公寓","age":48,"fl":"003/005","k":"房地","note":1,"lat":25.059214,"lng":121.561606},{"y":115,"d":"1150126","addr":"民生東路四段47號四樓","tp":4326.0,"up":80.01,"pk":0,"area":54.07,"t":"華廈","age":44,"fl":"004/007","k":"房地","note":1,"lat":25.057944,"lng":121.550195},{"y":115,"d":"1150707","addr":"三民路43巷6號三樓之3","tp":4850.0,"up":80.11,"pk":1,"area":60.54,"t":"電梯大樓","age":20,"fl":"003/014","k":"房地車","note":0,"lat":25.05636,"lng":121.56144},{"y":115,"d":"1150812","addr":"三民路43巷15號十樓之2","tp":5860.0,"up":80.14,"pk":1,"area":73.12,"t":"電梯大樓","age":22,"fl":"010/012","k":"房地車","note":0,"lat":25.055679,"lng":121.561259},{"y":115,"d":"1150903","addr":"民生東路五段137巷4弄9號四樓","tp":3380.0,"up":80.23,"pk":0,"area":42.13,"t":"公寓","age":48,"fl":"004/005","k":"房地","note":1,"lat":25.059927,"lng":121.561946},{"y":115,"d":"1150226","addr":"三民路155巷29號三樓","tp":2800.0,"up":80.53,"pk":0,"area":34.77,"t":"公寓","age":51,"fl":"003/004","k":"房地","note":1,"lat":25.061333,"lng":121.561597},{"y":115,"d":"1150319","addr":"民生東路五段153號六樓之12","tp":1280.0,"up":80.71,"pk":0,"area":15.86,"t":"電梯大樓","age":43,"fl":"006/015","k":"房地","note":0,"lat":25.059101,"lng":121.562398},{"y":115,"d":"1150516","addr":"民生東路五段120號二樓之1","tp":2350.0,"up":80.73,"pk":0,"area":29.11,"t":"華廈","age":47,"fl":"002/007","k":"房地","note":1,"lat":25.058571,"lng":121.561068},{"y":115,"d":"1150525","addr":"延壽街356巷4弄12號二樓","tp":3400.0,"up":80.93,"pk":0,"area":42.01,"t":"華廈","age":48,"fl":"002/007","k":"房地","note":1,"lat":25.055871,"lng":121.558438},{"y":115,"d":"1150331","addr":"三民路43巷8號五樓之3","tp":5500.0,"up":81.18,"pk":1,"area":67.75,"t":"電梯大樓","age":19,"fl":"005/014","k":"房地車","note":0,"lat":25.056338,"lng":121.561131},{"y":115,"d":"1150606","addr":"健康路226號二樓","tp":3720.0,"up":82.74,"pk":0,"area":44.96,"t":"公寓","age":59,"fl":"002/004","k":"房地","note":1,"lat":25.053866,"lng":121.561219},{"y":115,"d":"1150112","addr":"敦化北路145巷33號三樓","tp":2850.0,"up":82.75,"pk":0,"area":34.44,"t":"公寓","age":null,"fl":"003/004","k":"房地","note":0,"lat":25.053701,"lng":121.550659},{"y":115,"d":"1150616","addr":"民生東路五段146號六樓","tp":3765.0,"up":82.98,"pk":0,"area":45.37,"t":"電梯大樓","age":46,"fl":"006/012","k":"房地","note":1,"lat":25.058486,"lng":121.562015},{"y":115,"d":"1150223","addr":"三民路155巷8號二樓","tp":2700.0,"up":83.13,"pk":0,"area":32.48,"t":"公寓","age":55,"fl":"002/004","k":"房地","note":1,"lat":25.061253,"lng":121.562597},{"y":115,"d":"1150422","addr":"延壽街330巷17弄1號四樓之1","tp":3680.0,"up":83.22,"pk":1,"area":44.22,"t":"華廈","age":34,"fl":"004/007","k":"房地車","note":1,"lat":25.054913,"lng":121.560829},{"y":115,"d":"1150726","addr":"三民路101巷22號二樓","tp":2706.0,"up":83.62,"pk":0,"area":32.36,"t":"公寓","age":55,"fl":"002/004","k":"房地","note":1,"lat":25.057397,"lng":121.562416},{"y":115,"d":"1150908","addr":"民生東路四段106號二樓","tp":3200.0,"up":83.88,"pk":0,"area":38.15,"t":"華廈","age":49,"fl":"002/007","k":"房地","note":1,"lat":25.058035,"lng":121.55415},{"y":115,"d":"1150504","addr":"民生東路五段53號三樓","tp":2620.0,"up":83.95,"pk":0,"area":31.21,"t":"公寓","age":54,"fl":"003/004","k":"房地","note":1,"lat":25.05859,"lng":121.557666},{"y":115,"d":"1150814","addr":"延壽街330巷7弄12號七樓","tp":3505.0,"up":84.05,"pk":0,"area":41.7,"t":"華廈","age":34,"fl":"007/007","k":"房地","note":1,"lat":25.055279,"lng":121.561495},{"y":115,"d":"1150506","addr":"民生東路五段137巷2弄5號二樓","tp":3075.0,"up":84.09,"pk":0,"area":36.57,"t":"公寓","age":54,"fl":"002/004","k":"房地","note":1,"lat":25.059393,"lng":121.561809},{"y":115,"d":"1150613","addr":"三民路35巷6號七樓之1","tp":5808.0,"up":84.27,"pk":1,"area":68.92,"t":"電梯大樓","age":22,"fl":"007/014","k":"房地車","note":1,"lat":25.055743,"lng":121.563047},{"y":115,"d":"1150523","addr":"延壽街332號三樓","tp":5400.0,"up":84.39,"pk":1,"area":63.99,"t":"電梯大樓","age":17,"fl":"003/011","k":"房地車","note":0,"lat":25.056447,"lng":121.559878},{"y":115,"d":"1150529","addr":"延壽街330巷13號五樓","tp":3260.0,"up":84.74,"pk":0,"area":38.47,"t":"華廈","age":34,"fl":"005/007","k":"房地","note":1,"lat":25.05501,"lng":121.560521},{"y":115,"d":"1150909","addr":"延壽街330巷7弄14號七樓","tp":3550.0,"up":84.75,"pk":0,"area":41.89,"t":"華廈","age":35,"fl":"007/007","k":"房地","note":1,"lat":25.055288,"lng":121.561661},{"y":115,"d":"1150723","addr":"延壽街412號二樓","tp":2560.0,"up":84.82,"pk":0,"area":30.18,"t":"公寓","age":48,"fl":"002/005","k":"房地","note":1,"lat":25.056256,"lng":121.556804},{"y":115,"d":"1150118","addr":"三民路35巷2號十三樓之3","tp":5788.0,"up":84.91,"pk":1,"area":68.17,"t":"電梯大樓","age":22,"fl":"013/014","k":"房地車","note":1,"lat":25.055767,"lng":121.5634},{"y":115,"d":"1150518","addr":"光復北路190巷2號六樓","tp":5398.0,"up":85.14,"pk":0,"area":63.4,"t":"電梯大樓","age":29,"fl":"006/012","k":"房地","note":1,"lat":25.05446,"lng":121.555787},{"y":115,"d":"1150827","addr":"三民路95巷2號二樓","tp":2125.0,"up":85.2,"pk":0,"area":24.94,"t":"公寓","age":52,"fl":"002/004","k":"房地","note":1,"lat":25.057173,"lng":121.563263},{"y":115,"d":"1150119","addr":"三民路43巷8號二樓之2","tp":5800.0,"up":85.29,"pk":1,"area":68.0,"t":"電梯大樓","age":19,"fl":"002/014","k":"房地車","note":1,"lat":25.056338,"lng":121.561131},{"y":115,"d":"1150112","addr":"富錦街359巷2弄4號三樓","tp":4000.0,"up":85.43,"pk":0,"area":46.82,"t":"公寓","age":56,"fl":"003/004","k":"房地","note":1,"lat":25.061069,"lng":121.558296},{"y":115,"d":"1150131","addr":"健康路15巷52號","tp":3150.0,"up":85.57,"pk":0,"area":36.81,"t":"電梯大樓","age":24,"fl":"001/013","k":"房地","note":1,"lat":25.055599,"lng":121.553208},{"y":115,"d":"1150717","addr":"健康路191之1號四樓","tp":3350.0,"up":85.61,"pk":0,"area":39.13,"t":"電梯大樓","age":34,"fl":"004/012","k":"房地","note":1,"lat":25.054162,"lng":121.561841},{"y":115,"d":"1150313","addr":"健康路173號五樓","tp":3788.0,"up":85.64,"pk":0,"area":44.23,"t":"電梯大樓","age":33,"fl":"005/012","k":"房地","note":1,"lat":25.054302,"lng":121.560606},{"y":115,"d":"1150524","addr":"三民路35巷3號五樓之3","tp":5500.0,"up":85.68,"pk":1,"area":64.19,"t":"電梯大樓","age":22,"fl":"005/013","k":"房地車","note":0,"lat":25.055292,"lng":121.563124},{"y":115,"d":"1150309","addr":"民生東路五段153號七樓之6","tp":1360.0,"up":85.75,"pk":0,"area":15.86,"t":"電梯大樓","age":43,"fl":"007/015","k":"房地","note":1,"lat":25.059101,"lng":121.562398},{"y":115,"d":"1150119","addr":"民生東路四段54號八樓之13","tp":11782.0,"up":85.85,"pk":0,"area":137.24,"t":"電梯大樓","age":42,"fl":"008/012","k":"房地","note":0,"lat":25.057734,"lng":121.550915},{"y":115,"d":"1150701","addr":"健康路193號三樓","tp":2975.0,"up":86.03,"pk":0,"area":34.58,"t":"電梯大樓","age":34,"fl":"003/012","k":"房地","note":1,"lat":25.054261,"lng":121.561986},{"y":115,"d":"1150626","addr":"敦化北路155巷10號三樓","tp":3500.0,"up":86.63,"pk":0,"area":40.4,"t":"華廈","age":36,"fl":"003/009","k":"房地","note":0,"lat":25.054401,"lng":121.550821},{"y":115,"d":"1150310","addr":"三民路95巷21號三樓","tp":2350.0,"up":86.81,"pk":0,"area":27.07,"t":"公寓","age":52,"fl":"003/004","k":"房地","note":1,"lat":25.057034,"lng":121.562464},{"y":115,"d":"1150606","addr":"光復北路230巷55號","tp":3208.0,"up":87.32,"pk":0,"area":36.74,"t":"電梯大樓","age":24,"fl":"001/013","k":"房地","note":1,"lat":25.056049,"lng":121.553171},{"y":115,"d":"1150307","addr":"延壽街332號六樓","tp":5600.0,"up":87.51,"pk":1,"area":63.99,"t":"電梯大樓","age":17,"fl":"006/011","k":"房地車","note":0,"lat":25.056447,"lng":121.559878},{"y":115,"d":"1151108","addr":"民生東路五段36巷4弄10號四樓之2","tp":3300.0,"up":88.02,"pk":0,"area":37.49,"t":"華廈","age":46,"fl":"004/007","k":"房地","note":1,"lat":25.057781,"lng":121.559561},{"y":115,"d":"1150129","addr":"民生東路五段153號十二樓之12","tp":1400.0,"up":88.27,"pk":0,"area":15.86,"t":"電梯大樓","age":43,"fl":"012/015","k":"房地","note":1,"lat":25.059101,"lng":121.562398},{"y":115,"d":"1150512","addr":"民生東路五段137巷6弄8號六樓","tp":4628.0,"up":88.64,"pk":1,"area":52.21,"t":"華廈","age":28,"fl":"006/007","k":"房地車","note":1,"lat":25.060221,"lng":121.561913},{"y":115,"d":"1150806","addr":"民生東路五段151號十三樓之1","tp":2080.0,"up":88.89,"pk":0,"area":23.4,"t":"電梯大樓","age":44,"fl":"013/015","k":"房地","note":1,"lat":25.059087,"lng":121.562006},{"y":115,"d":"1150723","addr":"民生東路四段97巷2弄10號三樓","tp":2930.0,"up":89.08,"pk":0,"area":32.89,"t":"公寓","age":57,"fl":"003/004","k":"房地","note":1,"lat":25.058438,"lng":121.552805},{"y":115,"d":"1150913","addr":"健康路35巷31號二樓","tp":3700.0,"up":89.22,"pk":0,"area":41.47,"t":"電梯大樓","age":24,"fl":"002/018","k":"房地","note":1,"lat":25.0556,"lng":121.554203},{"y":115,"d":"1150110","addr":"健康路35巷31號","tp":3700.0,"up":89.29,"pk":0,"area":41.44,"t":"電梯大樓","age":24,"fl":"001/018","k":"房地","note":1,"lat":25.0556,"lng":121.554203},{"y":115,"d":"1150815","addr":"富錦街347號二樓","tp":2560.0,"up":89.92,"pk":0,"area":28.47,"t":"公寓","age":54,"fl":"002/004","k":"房地","note":1,"lat":25.06062,"lng":121.557511},{"y":115,"d":"1150316","addr":"民生東路五段69巷21弄15號二樓","tp":3420.0,"up":90.0,"pk":0,"area":38.0,"t":"公寓","age":46,"fl":"002/005","k":"房地","note":1,"lat":25.059566,"lng":121.557312},{"y":115,"d":"1150705","addr":"健康路35巷8號三樓","tp":4260.0,"up":90.2,"pk":0,"area":47.23,"t":"電梯大樓","age":29,"fl":"003/013","k":"房地","note":1,"lat":25.053815,"lng":121.554157},{"y":115,"d":"1150929","addr":"民生東路五段153號九樓之8","tp":2111.0,"up":90.21,"pk":0,"area":23.4,"t":"電梯大樓","age":44,"fl":"009/015","k":"房地","note":1,"lat":25.059101,"lng":121.562398},{"y":115,"d":"1150410","addr":"民生東路五段69巷2弄39號二樓","tp":4280.0,"up":90.47,"pk":0,"area":47.31,"t":"公寓","age":59,"fl":"002/004","k":"房地","note":1,"lat":25.059514,"lng":121.560215},{"y":115,"d":"1150621","addr":"民生東路五段153號十樓之11","tp":1435.0,"up":90.48,"pk":0,"area":15.86,"t":"電梯大樓","age":43,"fl":"010/015","k":"房地","note":1,"lat":25.059101,"lng":121.562398},{"y":115,"d":"1150525","addr":"民生東路四段80巷11弄3號四樓之1","tp":2458.0,"up":90.57,"pk":0,"area":27.14,"t":"華廈","age":49,"fl":"004/007","k":"房地","note":1,"lat":25.056722,"lng":121.553212},{"y":115,"d":"1150819","addr":"富錦街421號六樓之1","tp":2900.0,"up":90.82,"pk":0,"area":31.93,"t":"華廈","age":45,"fl":"006/007","k":"房地","note":1,"lat":25.060923,"lng":121.561058},{"y":115,"d":"1150111","addr":"延壽街330巷12號三樓之1","tp":5196.0,"up":91.01,"pk":1,"area":57.09,"t":"華廈","age":17,"fl":"003/010","k":"房地車","note":1,"lat":25.055615,"lng":121.560105},{"y":115,"d":"1150113","addr":"民生東路五段137巷2號","tp":760.0,"up":91.35,"pk":0,"area":8.32,"t":"電梯大樓","age":34,"fl":"001/012","k":"房地","note":0,"lat":25.059214,"lng":121.561606},{"y":115,"d":"1150615","addr":"三民路95巷31號四樓","tp":2473.0,"up":91.39,"pk":0,"area":27.06,"t":"公寓","age":53,"fl":"004/004","k":"房地","note":1,"lat":25.056993,"lng":121.561961},{"y":115,"d":"1150608","addr":"民生東路五段69巷21弄7號五樓","tp":3120.0,"up":91.85,"pk":0,"area":33.97,"t":"華廈","age":47,"fl":"005/007","k":"房地","note":1,"lat":25.059588,"lng":121.55769},{"y":115,"d":"1150314","addr":"健康路15巷56號四樓","tp":3401.0,"up":92.57,"pk":0,"area":36.74,"t":"電梯大樓","age":24,"fl":"004/013","k":"房地","note":1,"lat":25.055745,"lng":121.553116},{"y":115,"d":"1150505","addr":"新中街8號五樓","tp":4450.0,"up":92.9,"pk":0,"area":47.9,"t":"華廈","age":47,"fl":"005/007","k":"房地","note":1,"lat":25.059158,"lng":121.560585},{"y":115,"d":"1150509","addr":"延壽街389號四樓之1","tp":3958.0,"up":92.98,"pk":0,"area":51.94,"t":"華廈","age":44,"fl":"004/007","k":"房地車","note":1,"lat":25.056504,"lng":121.557586},{"y":115,"d":"1150124","addr":"民生東路五段153號十三樓之1","tp":2180.0,"up":93.16,"pk":0,"area":23.4,"t":"電梯大樓","age":43,"fl":"013/015","k":"房地","note":1,"lat":25.059101,"lng":121.562398},{"y":115,"d":"1150411","addr":"民生東路四段97巷6弄8號四樓","tp":2726.0,"up":93.2,"pk":0,"area":29.25,"t":"公寓","age":49,"fl":"004/005","k":"房地","note":1,"lat":25.059213,"lng":121.552585},{"y":115,"d":"1150710","addr":"富錦街407號六樓","tp":3950.0,"up":93.54,"pk":0,"area":42.23,"t":"華廈","age":48,"fl":"006/007","k":"房地","note":1,"lat":25.060851,"lng":121.560543},{"y":115,"d":"1150712","addr":"延壽街332號五樓之1","tp":6000.0,"up":93.76,"pk":1,"area":63.99,"t":"電梯大樓","age":17,"fl":"005/011","k":"房地車","note":1,"lat":25.056447,"lng":121.559878},{"y":115,"d":"1150322","addr":"光復北路230巷1號十二樓","tp":3750.0,"up":93.82,"pk":0,"area":39.97,"t":"電梯大樓","age":24,"fl":"012/018","k":"房地","note":1,"lat":25.056005,"lng":121.555221},{"y":115,"d":"1150725","addr":"延壽街330巷16弄5號六樓","tp":6000.0,"up":93.94,"pk":1,"area":63.87,"t":"電梯大樓","age":17,"fl":"006/011","k":"房地車","note":0,"lat":25.055134,"lng":121.559328},{"y":115,"d":"1150602","addr":"光復北路230巷3號九樓","tp":3853.0,"up":94.0,"pk":0,"area":40.99,"t":"電梯大樓","age":24,"fl":"009/018","k":"房地","note":1,"lat":25.056003,"lng":121.555177},{"y":115,"d":"1150207","addr":"富錦街407之1號七樓","tp":2610.0,"up":94.19,"pk":0,"area":27.71,"t":"華廈","age":47,"fl":"007/007","k":"房地","note":1,"lat":25.06078,"lng":121.560398},{"y":115,"d":"1150311","addr":"民生東路五段153號五樓之14","tp":1500.0,"up":94.58,"pk":0,"area":15.86,"t":"電梯大樓","age":43,"fl":"005/015","k":"房地","note":1,"lat":25.059101,"lng":121.562398},{"y":115,"d":"1150626","addr":"三民路29巷3號十三樓","tp":5950.0,"up":94.88,"pk":1,"area":62.71,"t":"電梯大樓","age":22,"fl":"013/013","k":"房地車","note":1,"lat":25.054554,"lng":121.563215},{"y":115,"d":"1150301","addr":"健康路35巷30號八樓","tp":3460.0,"up":95.05,"pk":0,"area":36.4,"t":"電梯大樓","age":24,"fl":"008/013","k":"房地","note":1,"lat":25.055635,"lng":121.553826},{"y":115,"d":"1150129","addr":"民生東路五段48號二樓","tp":3450.0,"up":95.41,"pk":0,"area":36.16,"t":"公寓","age":56,"fl":"002/004","k":"房地","note":0,"lat":25.058254,"lng":121.557561},{"y":115,"d":"1150915","addr":"光復北路230巷43號七樓","tp":3436.0,"up":95.55,"pk":0,"area":35.96,"t":"電梯大樓","age":25,"fl":"007/013","k":"房地","note":1,"lat":25.055981,"lng":121.553715},{"y":115,"d":"1150730","addr":"光復北路230巷3號十四樓","tp":3938.0,"up":96.07,"pk":0,"area":40.99,"t":"電梯大樓","age":24,"fl":"014/018","k":"房地","note":1,"lat":25.056003,"lng":121.555177},{"y":115,"d":"1150103","addr":"民生東路五段137巷6弄5號六樓","tp":4330.0,"up":96.14,"pk":0,"area":45.04,"t":"華廈","age":45,"fl":"006/007","k":"房地","note":1,"lat":25.060406,"lng":121.561928},{"y":115,"d":"1150713","addr":"健康路193號七樓","tp":3325.0,"up":96.15,"pk":0,"area":34.58,"t":"電梯大樓","age":34,"fl":"007/012","k":"房地","note":1,"lat":25.054261,"lng":121.561986},{"y":115,"d":"1150622","addr":"民生東路五段162號十一樓之3","tp":4000.0,"up":96.71,"pk":0,"area":41.36,"t":"電梯大樓","age":47,"fl":"011/015","k":"房地","note":1,"lat":25.058445,"lng":121.562764},{"y":115,"d":"1150223","addr":"民生東路五段36巷4弄14號","tp":900.0,"up":97.09,"pk":0,"area":9.27,"t":"公寓","age":48,"fl":"001/004","k":"房地","note":1,"lat":25.05783,"lng":121.559909},{"y":115,"d":"1150109","addr":"三民路136巷30號三樓","tp":1400.0,"up":97.56,"pk":0,"area":14.35,"t":"華廈","age":53,"fl":"003/006","k":"房地","note":1,"lat":25.060446,"lng":121.56361},{"y":115,"d":"1150322","addr":"民生東路五段36巷4弄31號三樓","tp":3540.0,"up":97.9,"pk":0,"area":36.16,"t":"公寓","age":56,"fl":"003/004","k":"房地","note":1,"lat":25.057945,"lng":121.558572},{"y":115,"d":"1150519","addr":"光復北路193號十四樓","tp":7800.0,"up":98.63,"pk":1,"area":79.08,"t":"電梯大樓","age":38,"fl":"014/017","k":"房地車","note":1,"lat":25.059381,"lng":121.555193},{"y":115,"d":"1150415","addr":"民生東路五段36巷8弄64號四樓","tp":3820.0,"up":98.78,"pk":0,"area":38.67,"t":"公寓","age":56,"fl":"004/004","k":"房地","note":1,"lat":25.057164,"lng":121.560498},{"y":115,"d":"1150412","addr":"健康路15巷30號七樓","tp":4760.0,"up":98.86,"pk":0,"area":48.15,"t":"電梯大樓","age":25,"fl":"007/012","k":"房地","note":1,"lat":25.054816,"lng":121.553113},{"y":115,"d":"1150418","addr":"光復北路190巷9號五樓","tp":3320.0,"up":98.9,"pk":1,"area":33.57,"t":"電梯大樓","age":24,"fl":"005/018","k":"房地車","note":1,"lat":25.054729,"lng":121.555393},{"y":115,"d":"1150830","addr":"敦化北路155巷10號三樓","tp":4000.0,"up":99.01,"pk":0,"area":40.4,"t":"華廈","age":36,"fl":"003/009","k":"房地","note":1,"lat":25.054401,"lng":121.550821},{"y":115,"d":"1150322","addr":"民生東路五段69巷4弄38號三樓","tp":3650.0,"up":100.94,"pk":0,"area":36.16,"t":"公寓","age":59,"fl":"003/004","k":"房地","note":0,"lat":25.059876,"lng":121.560089},{"y":115,"d":"1150729","addr":"民生東路五段151號七樓之4","tp":1600.0,"up":101.07,"pk":0,"area":15.83,"t":"電梯大樓","age":44,"fl":"007/015","k":"房地","note":0,"lat":25.059087,"lng":121.562006},{"y":115,"d":"1150304","addr":"民生東路五段151號十樓之7","tp":1588.0,"up":101.93,"pk":0,"area":15.58,"t":"電梯大樓","age":43,"fl":"010/015","k":"房地","note":1,"lat":25.059087,"lng":121.562006},{"y":115,"d":"1150227","addr":"延壽街330巷17弄21號二樓","tp":2030.0,"up":102.06,"pk":0,"area":19.89,"t":"華廈","age":34,"fl":"002/007","k":"房地","note":1,"lat":25.054995,"lng":121.562093},{"y":115,"d":"1150606","addr":"三民路107巷31號","tp":2600.0,"up":103.75,"pk":0,"area":25.06,"t":"公寓","age":54,"fl":"001/004","k":"房地","note":1,"lat":25.057541,"lng":121.561909},{"y":115,"d":"1150822","addr":"敦化北路165巷2號五樓","tp":3800.0,"up":104.57,"pk":0,"area":36.34,"t":"華廈","age":36,"fl":"005/009","k":"房地","note":1,"lat":25.054649,"lng":121.550124},{"y":115,"d":"1150728","addr":"民生東路五段69巷21弄10號","tp":3728.0,"up":105.1,"pk":0,"area":35.47,"t":"華廈","age":45,"fl":"001/007","k":"房地","note":1,"lat":25.059789,"lng":121.557706},{"y":115,"d":"1151113","addr":"敦化北路199巷16弄26號二樓","tp":4600.0,"up":107.78,"pk":0,"area":42.68,"t":"華廈","age":40,"fl":"002/007","k":"房地","note":0,"lat":25.055697,"lng":121.550941},{"y":115,"d":"1150521","addr":"敦化北路199巷16弄19號二樓","tp":4650.0,"up":108.06,"pk":0,"area":43.03,"t":"華廈","age":40,"fl":"002/007","k":"房地","note":0,"lat":25.055949,"lng":121.551448},{"y":115,"d":"1150621","addr":"光復北路183之1號七樓","tp":5138.0,"up":110.54,"pk":0,"area":46.48,"t":"電梯大樓","age":38,"fl":"007/017","k":"房地","note":1,"lat":25.051324,"lng":121.557737},{"y":115,"d":"1150605","addr":"民生東路四段74號二樓","tp":3400.0,"up":112.4,"pk":0,"area":30.25,"t":"公寓","age":59,"fl":"002/004","k":"房地","note":1,"lat":25.057887,"lng":121.552508},{"y":115,"d":"1150104","addr":"民生東路五段69巷4弄12號二樓","tp":4100.0,"up":113.38,"pk":0,"area":36.16,"t":"公寓","age":56,"fl":"002/004","k":"房地","note":1,"lat":25.059776,"lng":121.558724},{"y":115,"d":"1150408","addr":"敦化北路256號十三樓","tp":22500.0,"up":116.66,"pk":1,"area":192.86,"t":"電梯大樓","age":10,"fl":"013/013","k":"房地車","note":0,"lat":25.060636,"lng":121.549903},{"y":115,"d":"1150929","addr":"民生東路四段75巷5弄5號六樓之1","tp":1500.0,"up":122.35,"pk":1,"area":12.26,"t":"華廈","age":18,"fl":"006/008","k":"房地車","note":1,"lat":25.058811,"lng":121.550886},{"y":115,"d":"1150915","addr":"民生東路四段97巷2弄1號","tp":3980.0,"up":124.53,"pk":0,"area":31.96,"t":"公寓","age":53,"fl":"001/004","k":"房地","note":1,"lat":25.058529,"lng":121.552222},{"y":115,"d":"1150520","addr":"敦化北路256號五樓","tp":19000.0,"up":128.39,"pk":0,"area":178.13,"t":"電梯大樓","age":10,"fl":"005/013","k":"房地車","note":0,"lat":25.060636,"lng":121.549903},{"y":115,"d":"1150710","addr":"富錦街340號","tp":6800.0,"up":132.92,"pk":0,"area":51.16,"t":"華廈","age":45,"fl":"001/007","k":"房地","note":1,"lat":25.060379,"lng":121.557056},{"y":115,"d":"1150518","addr":"敦化北路155巷9之1號","tp":3750.0,"up":134.13,"pk":0,"area":30.45,"t":"華廈","age":31,"fl":"001/006","k":"房地車","note":0,"lat":25.05423,"lng":121.550097},{"y":115,"d":"1150413","addr":"民生東路四段80巷15弄11號八樓之2","tp":5786.0,"up":139.1,"pk":0,"area":51.29,"t":"電梯大樓","age":15,"fl":"008/014","k":"房地車","note":0,"lat":25.056326,"lng":121.554101},{"y":115,"d":"1150422","addr":"民生東路四段80巷15弄11號十樓之2","tp":6336.0,"up":144.28,"pk":0,"area":66.37,"t":"電梯大樓","age":15,"fl":"010/014","k":"房地車","note":0,"lat":25.056326,"lng":121.554101},{"y":115,"d":"1150427","addr":"民生東路四段80巷15弄11號十一樓之1","tp":6820.0,"up":148.48,"pk":0,"area":70.56,"t":"電梯大樓","age":15,"fl":"011/014","k":"房地車","note":0,"lat":25.056326,"lng":121.554101},{"y":115,"d":"1150929","addr":"民生東路四段80巷15弄11號十二樓","tp":6550.0,"up":151.17,"pk":0,"area":53.55,"t":"電梯大樓","age":16,"fl":"012/014","k":"房地車","note":0,"lat":25.056326,"lng":121.554101},{"y":115,"d":"1150109","addr":"敦化北路145巷16號二樓之1","tp":10500.0,"up":164.89,"pk":0,"area":63.68,"t":"電梯大樓","age":0,"fl":"002/011","k":"房地","note":0,"lat":25.05389,"lng":121.550659},{"y":115,"d":"1150527","addr":"敦化北路145巷16號四樓之1","tp":11500.0,"up":168.0,"pk":0,"area":89.22,"t":"電梯大樓","age":1,"fl":"004/011","k":"房地車","note":0,"lat":25.05389,"lng":121.550659},{"y":115,"d":"1150118","addr":"民生東路四段122號","tp":2600.0,"up":195.05,"pk":0,"area":13.33,"t":"公寓","age":52,"fl":"001/004","k":"房地","note":1,"lat":25.058095,"lng":121.554747}];
+
+    const YEARS = [113, 114, 115];
+    const TYPES = ["電梯大樓", "華廈", "公寓"];
+    const TYPE_COLORS = {
+      "電梯大樓": "#2563eb",
+      "華廈": "#059669",
+      "公寓": "#d97706"
+    };
+    const YEAR_COLORS = {
+      113: "#94a3b8",
+      114: "#059669",
+      115: "#2563eb"
+    };
+
+    const state = {
+      metric: "mean",
+      noParking: false,
+      noNote: false,
+      noOutlier: false,
+      selectedType: "ALL",
+      search: "",
+      tableYear: "ALL",
+      sortKey: "d",
+      sortDir: -1,
+      page: 1,
+      pageSize: 20,
+      drawMode: "pan", // "pan" | "box" | "poly"
+      shapeFilter: null // { type: "box", bounds } | { type: "poly", latlngs }
+    };
+
+    // --- Map Setup ---
+    const map = L.map("map", { zoomControl: true }).setView([25.0585, 121.5605], 16);
+    const baseLayers = {
+      nlsc: L.tileLayer("https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}", {
+        attribution: '&copy; 內政部國土測繪中心 (NLSC)',
+        maxZoom: 19
+      }),
+      osm: L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+        maxZoom: 19
+      }),
+      carto: L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+        attribution: '&copy; OpenStreetMap &copy; CARTO',
+        maxZoom: 19
+      })
+    };
+    let currentBase = "nlsc";
+    baseLayers[currentBase].addTo(map);
+
+    function setBaseMap(key) {
+      if (currentBase === key) return;
+      map.removeLayer(baseLayers[currentBase]);
+      currentBase = key;
+      baseLayers[currentBase].addTo(map);
+      syncBaseMapButtons();
+    }
+    function syncBaseMapButtons() {
+      document.querySelectorAll(".basemap-btn").forEach(btn => {
+        const active = btn.dataset.basemap === currentBase;
+        btn.className = `basemap-btn px-2 py-1 rounded-md font-medium transition cursor-pointer ${
+          active ? "bg-white text-blue-700 shadow-sm" : "text-slate-600 hover:text-slate-900"
+        }`;
+      });
+    }
+    document.querySelectorAll(".basemap-btn").forEach(btn => {
+      btn.addEventListener("click", () => setBaseMap(btn.dataset.basemap));
+    });
+    syncBaseMapButtons();
+
+    const markersLayer = L.layerGroup().addTo(map);
+    const drawLayer = L.layerGroup().addTo(map);
+
+    // Point-in-polygon (ray casting on [lat, lng])
+    function pointInPolygon(lat, lng, polyLatLngs) {
+      let inside = false;
+      for (let i = 0, j = polyLatLngs.length - 1; i < polyLatLngs.length; j = i++) {
+        const xi = polyLatLngs[i].lat, yi = polyLatLngs[i].lng;
+        const xj = polyLatLngs[j].lat, yj = polyLatLngs[j].lng;
+        const intersect = ((yi > lng) !== (yj > lng)) &&
+          (lat < ((xj - xi) * (lng - yi)) / (yj - yi + 1e-12) + xi);
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    }
+
+    function isInsideShape(r) {
+      if (!state.shapeFilter) return true;
+      if (r.lat == null || r.lng == null) return false;
+      if (state.shapeFilter.type === "box") {
+        return state.shapeFilter.bounds.contains([r.lat, r.lng]);
+      }
+      if (state.shapeFilter.type === "poly") {
+        return pointInPolygon(r.lat, r.lng, state.shapeFilter.latlngs);
+      }
+      return true;
+    }
+
+    // Drawing state
+    let boxStart = null;
+    let tempBox = null;
+    let polyPts = [];
+    let tempPoly = null;
+
+    function setDrawMode(mode) {
+      state.drawMode = mode;
+      boxStart = null;
+      polyPts = [];
+      if (tempBox) { drawLayer.removeLayer(tempBox); tempBox = null; }
+      if (tempPoly) { drawLayer.removeLayer(tempPoly); tempPoly = null; }
+
+      const container = map.getContainer();
+      if (mode === "pan") {
+        map.dragging.enable();
+        map.doubleClickZoom.enable();
+        container.classList.remove("draw-cursor");
+      } else {
+        map.dragging.disable();
+        map.doubleClickZoom.disable();
+        container.classList.add("draw-cursor");
+      }
+
+      document.getElementById("finishPolyBtn").classList.toggle("hidden", mode !== "poly");
+      syncModeButtons();
+    }
+
+    map.on("mousedown", e => {
+      if (state.drawMode !== "box") return;
+      boxStart = e.latlng;
+      drawLayer.clearLayers();
+      tempBox = L.rectangle([boxStart, boxStart], { color: "#2563eb", weight: 2, fillOpacity: 0.15 }).addTo(drawLayer);
+    });
+
+    map.on("mousemove", e => {
+      if (state.drawMode === "box" && boxStart && tempBox) {
+        tempBox.setBounds([boxStart, e.latlng]);
+      }
+    });
+
+    map.on("mouseup", e => {
+      if (state.drawMode !== "box" || !boxStart) return;
+      const bounds = L.latLngBounds(boxStart, e.latlng);
+      boxStart = null;
+      if (bounds.getNorthEast().equals(bounds.getSouthWest())) return;
+      state.shapeFilter = { type: "box", bounds };
+      state.page = 1;
+      setDrawMode("pan");
+      render();
+    });
+
+    // Touch support for box selection on mobile phones
+    const mapEl = map.getContainer();
+    function touchToLatLng(t) {
+      const rect = mapEl.getBoundingClientRect();
+      return map.containerPointToLatLng([t.clientX - rect.left, t.clientY - rect.top]);
+    }
+    mapEl.addEventListener("touchstart", e => {
+      if (state.drawMode !== "box" || e.touches.length !== 1) return;
+      e.preventDefault();
+      boxStart = touchToLatLng(e.touches[0]);
+      drawLayer.clearLayers();
+      tempBox = L.rectangle([boxStart, boxStart], { color: "#2563eb", weight: 2, fillOpacity: 0.15 }).addTo(drawLayer);
+    }, { passive: false });
+    mapEl.addEventListener("touchmove", e => {
+      if (state.drawMode !== "box" || !boxStart || !tempBox || e.touches.length !== 1) return;
+      e.preventDefault();
+      tempBox.setBounds([boxStart, touchToLatLng(e.touches[0])]);
+    }, { passive: false });
+    mapEl.addEventListener("touchend", e => {
+      if (state.drawMode !== "box" || !boxStart || !tempBox) return;
+      const bounds = tempBox.getBounds();
+      boxStart = null;
+      if (bounds.getNorthEast().equals(bounds.getSouthWest())) return;
+      state.shapeFilter = { type: "box", bounds };
+      state.page = 1;
+      setDrawMode("pan");
+      render();
+    });
+
+    map.on("click", e => {
+      if (state.drawMode !== "poly") return;
+      if (polyPts.length === 0) drawLayer.clearLayers();
+      polyPts.push(e.latlng);
+      L.circleMarker(e.latlng, { radius: 4, color: "#2563eb", fillColor: "#fff", fillOpacity: 1, weight: 2 }).addTo(drawLayer);
+      if (tempPoly) drawLayer.removeLayer(tempPoly);
+      if (polyPts.length >= 2) {
+        tempPoly = L.polygon(polyPts, { color: "#2563eb", weight: 2, fillOpacity: 0.15 }).addTo(drawLayer);
+      }
+    });
+
+    function finishPolygon() {
+      if (polyPts.length < 3) {
+        alert("請至少點擊 3 個點以形成多邊形區域！");
+        return;
+      }
+      state.shapeFilter = { type: "poly", latlngs: [...polyPts] };
+      state.page = 1;
+      setDrawMode("pan");
+      render();
+    }
+
+    map.on("dblclick", e => {
+      if (state.drawMode === "poly" && polyPts.length >= 3) {
+        finishPolygon();
+      }
+    });
+
+    document.getElementById("modePan").addEventListener("click", () => setDrawMode("pan"));
+    document.getElementById("modeBox").addEventListener("click", () => setDrawMode("box"));
+    document.getElementById("modePoly").addEventListener("click", () => setDrawMode("poly"));
+    document.getElementById("finishPolyBtn").addEventListener("click", finishPolygon);
+    document.getElementById("clearShapeBtn").addEventListener("click", () => {
+      state.shapeFilter = null;
+      drawLayer.clearLayers();
+      state.page = 1;
+      render();
+    });
+
+    function syncModeButtons() {
+      const mapModes = [
+        { id: "modePan", m: "pan" },
+        { id: "modeBox", m: "box" },
+        { id: "modePoly", m: "poly" }
+      ];
+      mapModes.forEach(({ id, m }) => {
+        const el = document.getElementById(id);
+        const active = state.drawMode === m;
+        el.className = `mode-btn px-3 py-1.5 text-xs rounded-lg font-medium border transition cursor-pointer ${
+          active ? "bg-blue-600 text-white border-blue-600" : "bg-white text-slate-700 border-slate-200 hover:border-blue-400"
+        }`;
+      });
+      const hasShape = state.shapeFilter !== null;
+      document.getElementById("clearShapeBtn").classList.toggle("hidden", !hasShape);
+      document.getElementById("selectionBadge").classList.toggle("hidden", !hasShape);
+    }
+
+    // --- Stats & Helpers ---
+    function mean(arr) { return arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null; }
+    function median(arr) {
+      if (!arr.length) return null;
+      const s = [...arr].sort((a, b) => a - b);
+      const mid = Math.floor(s.length / 2);
+      return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+    }
+    function pctChange(prev, curr) { return (prev == null || curr == null || prev === 0) ? null : ((curr - prev) / prev) * 100; }
+    function fmtNum(v, dec = 2) { return v == null ? "—" : v.toLocaleString("zh-TW", { minimumFractionDigits: dec, maximumFractionDigits: dec }); }
+    function fmtDate(d) { return (!d || d.length !== 7) ? d : `${d.slice(0,3)}/${d.slice(3,5)}/${d.slice(5,7)}`; }
+
+    function getFilteredRecords(ignoreType = false) {
+      const q = state.search.trim().toLowerCase();
+      return RAW_DATA.filter(r => {
+        if (state.noParking && r.pk === 1) return false;
+        if (state.noNote && r.note === 1) return false;
+        if (state.noOutlier && (r.up == null || r.up < 55)) return false;
+        if (!ignoreType && state.selectedType !== "ALL" && r.t !== state.selectedType) return false;
+        if (q && !r.addr.toLowerCase().includes(q)) return false;
+        if (!isInsideShape(r)) return false;
+        return true;
+      });
+    }
+
+    function computeGroupStats(records, year, type) {
+      const subset = records.filter(r => r.y === year && r.t === type);
+      const ups = subset.map(r => r.up).filter(v => v != null && v > 0);
+      const tps = subset.map(r => r.tp).filter(v => v != null && v > 0);
+      return { count: subset.length, meanUp: mean(ups), medianUp: median(ups), meanTp: mean(tps) };
+    }
+
+    function getMetricValue(st) {
+      if (state.metric === "mean") return st.meanUp;
+      if (state.metric === "median") return st.medianUp;
+      return st.meanTp;
+    }
+
+    // Render Map Markers (grouped by lat,lng)
+    function renderMarkers(records) {
+      markersLayer.clearLayers();
+      const groups = new Map();
+      records.forEach(r => {
+        if (r.lat == null || r.lng == null) return;
+        const key = `${r.lat},${r.lng}`;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(r);
+      });
+
+      groups.forEach((items, key) => {
+        const first = items[0];
+        const color = TYPE_COLORS[first.t] || "#64748b";
+        const radius = Math.min(11, 5 + Math.sqrt(items.length) * 1.4);
+        const marker = L.circleMarker([first.lat, first.lng], {
+          radius,
+          color: "#ffffff",
+          weight: 1.5,
+          fillColor: color,
+          fillOpacity: 0.88
+        });
+
+        const sorted = [...items].sort((a, b) => b.d.localeCompare(a.d));
+        const rowsHtml = sorted.slice(0, 8).map(it => `
+          <div class="flex items-center justify-between gap-3 py-1 border-b border-slate-100 last:border-0">
+            <span>${fmtDate(it.d)} · ${it.fl}</span>
+            <span class="font-semibold tabular-nums">${it.up ? fmtNum(it.up) + "萬/坪" : fmtNum(it.tp, 0) + "萬"}</span>
+          </div>
+        `).join("");
+        const more = sorted.length > 8 ? `<div class="text-slate-400 pt-1">…還有 ${sorted.length - 8} 筆</div>` : "";
+        marker.bindPopup(`
+          <div class="text-xs min-w-[210px]">
+            <div class="font-bold text-slate-900 mb-0.5">${first.addr.split("號")[0]}號</div>
+            <div class="text-slate-500 mb-1.5">${first.t} · 共 ${items.length} 筆成交</div>
+            <div class="max-h-44 overflow-y-auto">${rowsHtml}${more}</div>
+          </div>
+        `);
+        marker.addTo(markersLayer);
+      });
+    }
+
+    // Tooltip
+    const tooltipEl = document.getElementById("tooltip");
+    function showTooltip(evt, html) {
+      tooltipEl.innerHTML = html;
+      tooltipEl.style.opacity = "1";
+      let x = evt.clientX + 12, y = evt.clientY + 12;
+      const rect = tooltipEl.getBoundingClientRect();
+      if (x + rect.width > window.innerWidth - 8) x = evt.clientX - rect.width - 12;
+      if (y + rect.height > window.innerHeight - 8) y = evt.clientY - rect.height - 12;
+      tooltipEl.style.left = `${x}px`;
+      tooltipEl.style.top = `${y}px`;
+    }
+    function hideTooltip() { tooltipEl.style.opacity = "0"; }
+
+    function trendBadge(prev, curr) {
+      const pct = pctChange(prev, curr);
+      if (pct == null) return `<span class="text-slate-400">—</span>`;
+      const arrow = pct > 0.2 ? "↑" : pct < -0.2 ? "↓" : "→";
+      const cls = pct > 0.2 ? "text-emerald-700 bg-emerald-50" : pct < -0.2 ? "text-rose-700 bg-rose-50" : "text-slate-600 bg-slate-100";
+      return `<span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-medium tabular-nums ${cls}">${arrow} ${pct > 0 ? "+" : ""}${pct.toFixed(1)}%</span>`;
+    }
+
+    function renderKPICards(records) {
+      const wrap = document.getElementById("kpiCards");
+      const unitLabel = state.metric === "tp" ? "萬元" : "萬/坪";
+      const dec = state.metric === "tp" ? 0 : 2;
+      wrap.innerHTML = TYPES.map(type => {
+        const s113 = computeGroupStats(records, 113, type);
+        const s114 = computeGroupStats(records, 114, type);
+        const s115 = computeGroupStats(records, 115, type);
+        const v113 = getMetricValue(s113), v114 = getMetricValue(s114), v115 = getMetricValue(s115);
+        const isSelected = state.selectedType === type;
+        const dimmed = state.selectedType !== "ALL" && !isSelected;
+        return `
+          <div data-card-type="${type}" class="kpi-card bg-white border ${isSelected ? "border-blue-600 ring-1 ring-blue-600" : "border-slate-200"} rounded-xl p-4 shadow-sm cursor-pointer transition ${dimmed ? "opacity-50 hover:opacity-80" : "hover:border-blue-400"}">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full" style="background:${TYPE_COLORS[type]}"></span>
+                <h3 class="font-semibold text-sm">${type}</h3>
+              </div>
+              <span class="text-xs text-slate-500 tabular-nums">合計 ${s113.count + s114.count + s115.count} 筆</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-center">
+              <div class="p-2 rounded-lg bg-slate-50">
+                <div class="text-xs text-slate-500">113年</div>
+                <div class="text-sm sm:text-base font-bold tabular-nums mt-0.5">${fmtNum(v113, dec)}</div>
+                <div class="text-xs text-slate-500 tabular-nums mt-0.5">${s113.count} 筆</div>
+              </div>
+              <div class="p-2 rounded-lg bg-slate-50">
+                <div class="text-xs text-slate-500">114年</div>
+                <div class="text-sm sm:text-base font-bold tabular-nums mt-0.5">${fmtNum(v114, dec)}</div>
+                <div class="text-xs mt-0.5">${trendBadge(v113, v114)}</div>
+                <div class="text-xs text-slate-500 tabular-nums mt-0.5">${s114.count} 筆</div>
+              </div>
+              <div class="p-2 rounded-lg bg-slate-50">
+                <div class="text-xs text-slate-500">115年*</div>
+                <div class="text-sm sm:text-base font-bold tabular-nums mt-0.5">${fmtNum(v115, dec)}</div>
+                <div class="text-xs mt-0.5">${trendBadge(v114, v115)}</div>
+                <div class="text-xs text-slate-500 tabular-nums mt-0.5">${s115.count} 筆</div>
+              </div>
+            </div>
+            <div class="flex items-center justify-between text-xs text-slate-500 mt-2.5 pt-2 border-t border-slate-100">
+              <span>單位：${unitLabel}</span>
+              <span>113→115 變化：${trendBadge(v113, v115)}</span>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      wrap.querySelectorAll(".kpi-card").forEach(el => {
+        el.addEventListener("click", () => {
+          const t = el.getAttribute("data-card-type");
+          state.selectedType = state.selectedType === t ? "ALL" : t;
+          state.page = 1;
+          render();
+        });
+      });
+    }
+
+    function renderPriceChart(records) {
+      const wrap = document.getElementById("priceChartWrap");
+      const legendEl = document.getElementById("priceLegend");
+      const titleEl = document.getElementById("priceChartTitle");
+      const metricName = state.metric === "mean" ? "平均單價 (萬/坪)" : state.metric === "median" ? "中位數單價 (萬/坪)" : "平均總價 (萬元)";
+      titleEl.textContent = `各產品歷年${metricName}走勢`;
+
+      const activeTypes = state.selectedType === "ALL" ? TYPES : [state.selectedType];
+      legendEl.innerHTML = activeTypes.map(t => `<span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full" style="background:${TYPE_COLORS[t]}"></span><span>${t}</span></span>`).join("");
+
+      const series = activeTypes.map(t => ({
+        type: t, color: TYPE_COLORS[t],
+        points: YEARS.map(y => { const st = computeGroupStats(records, y, t); return { year: y, val: getMetricValue(st), st }; })
+      }));
+
+      const allVals = series.flatMap(s => s.points.map(p => p.val)).filter(v => v != null);
+      if (!allVals.length) {
+        wrap.innerHTML = `<div class="h-56 flex items-center justify-center text-xs text-slate-400">框選範圍內無符合條件的資料</div>`;
+        return;
+      }
+
+      const rawMin = Math.min(...allVals), rawMax = Math.max(...allVals);
+      const span = Math.max(rawMax - rawMin, state.metric === "tp" ? 500 : 10);
+      const yMin = Math.max(0, Math.floor((rawMin - span * 0.25) / 5) * 5);
+      const yMax = Math.ceil((rawMax + span * 0.25) / 5) * 5;
+      const W = 500, H = 240, padL = 50, padR = 30, padT = 22, padB = 32;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const xPos = idx => padL + (idx / (YEARS.length - 1)) * plotW;
+      const yPos = val => padT + plotH - ((val - yMin) / (yMax - yMin)) * plotH;
+
+      let gridSvg = "";
+      for (let i = 0; i <= 4; i++) {
+        const val = yMin + ((yMax - yMin) * i) / 4;
+        const y = yPos(val);
+        gridSvg += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="3,3" />
+          <text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="12" fill="#64748b" class="tabular-nums">${state.metric === "tp" ? Math.round(val) : val.toFixed(0)}</text>`;
+      }
+      const xAxisSvg = YEARS.map((yr, i) => `<text x="${xPos(i)}" y="${H - 8}" text-anchor="middle" font-size="12" fill="#334155" font-weight="500">${yr}年${yr === 115 ? "*" : ""}</text>`).join("");
+      const linesSvg = series.map(s => {
+        const validPts = s.points.map((p, i) => ({ ...p, x: xPos(i), y: p.val != null ? yPos(p.val) : null })).filter(p => p.y != null);
+        if (!validPts.length) return "";
+        const dPath = validPts.map((p, idx) => `${idx === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ");
+        const ptsSvg = validPts.map(p => `
+          <circle cx="${p.x}" cy="${p.y}" r="5.5" fill="#fff" stroke="${s.color}" stroke-width="2.5" class="chart-pt cursor-pointer"
+            data-type="${s.type}" data-year="${p.year}" data-count="${p.st.count}" data-mean="${p.st.meanUp}" data-median="${p.st.medianUp}" data-tp="${p.st.meanTp}" />
+          <text x="${p.x}" y="${p.y - 10}" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a" class="tabular-nums pointer-events-none">${state.metric === "tp" ? Math.round(p.val) : p.val.toFixed(1)}</text>
+        `).join("");
+        return `<path d="${dPath}" fill="none" stroke="${s.color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />${ptsSvg}`;
+      }).join("");
+
+      wrap.innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="w-full min-w-[340px] h-auto select-none">${gridSvg}${xAxisSvg}${linesSvg}</svg>`;
+      wrap.querySelectorAll(".chart-pt").forEach(pt => {
+        pt.addEventListener("mousemove", e => {
+          const d = pt.dataset;
+          showTooltip(e, `<div class="font-semibold mb-1">${d.year}年 · ${d.type}</div>
+            <div class="space-y-0.5 tabular-nums">
+              <div>平均單價：<strong>${fmtNum(parseFloat(d.mean))} 萬/坪</strong></div>
+              <div>中位單價：<strong>${fmtNum(parseFloat(d.median))} 萬/坪</strong></div>
+              <div>平均總價：<strong>${fmtNum(parseFloat(d.tp), 0)} 萬元</strong></div>
+              <div>成交件數：<strong>${d.count} 筆</strong></div>
+            </div>`);
+        });
+        pt.addEventListener("mouseleave", hideTooltip);
+      });
+    }
+
+    function renderVolChart(records) {
+      const wrap = document.getElementById("volChartWrap");
+      const legendEl = document.getElementById("volLegend");
+      const activeTypes = state.selectedType === "ALL" ? TYPES : [state.selectedType];
+      legendEl.innerHTML = YEARS.map(y => `<span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm" style="background:${YEAR_COLORS[y]}"></span><span>${y}年${y === 115 ? "*" : ""}</span></span>`).join("");
+
+      const counts = [];
+      activeTypes.forEach(t => YEARS.forEach(y => counts.push(records.filter(r => r.y === y && r.t === t).length)));
+      const yMax = Math.ceil((Math.max(...counts, 5) * 1.18) / 5) * 5;
+
+      const W = 500, H = 240, padL = 40, padR = 16, padT = 22, padB = 32;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const yPos = v => padT + plotH - (v / yMax) * plotH;
+
+      let gridSvg = "";
+      for (let i = 0; i <= 4; i++) {
+        const v = Math.round((yMax * i) / 4), y = yPos(v);
+        gridSvg += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="3,3" />
+          <text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="12" fill="#64748b" class="tabular-nums">${v}</text>`;
+      }
+
+      const groupW = plotW / activeTypes.length;
+      const barW = Math.min(34, (groupW * 0.68) / YEARS.length), gap = 6;
+      const totalGroupBarsW = barW * YEARS.length + gap * (YEARS.length - 1);
+      let barsSvg = "";
+      activeTypes.forEach((t, gIdx) => {
+        const gCenter = padL + groupW * gIdx + groupW / 2;
+        const startX = gCenter - totalGroupBarsW / 2;
+        barsSvg += `<text x="${gCenter}" y="${H - 8}" text-anchor="middle" font-size="12" font-weight="500" fill="#334155">${t}</text>`;
+        YEARS.forEach((y, yIdx) => {
+          const st = computeGroupStats(records, y, t);
+          const bx = startX + yIdx * (barW + gap), by = yPos(st.count), bh = padT + plotH - by;
+          barsSvg += `<rect x="${bx}" y="${by}" width="${barW}" height="${bh}" rx="3" fill="${YEAR_COLORS[y]}" class="vol-bar cursor-pointer hover:opacity-85"
+            data-type="${t}" data-year="${y}" data-count="${st.count}" data-mean="${st.meanUp}" data-median="${st.medianUp}" />
+            <text x="${bx + barW / 2}" y="${by - 5}" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a" class="tabular-nums pointer-events-none">${st.count}</text>`;
+        });
+      });
+
+      wrap.innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="w-full min-w-[340px] h-auto select-none">${gridSvg}${barsSvg}</svg>`;
+      wrap.querySelectorAll(".vol-bar").forEach(bar => {
+        bar.addEventListener("mousemove", e => {
+          const d = bar.dataset;
+          showTooltip(e, `<div class="font-semibold mb-1">${d.year}年 · ${d.type}</div>
+            <div class="space-y-0.5 tabular-nums">
+              <div>成交件數：<strong>${d.count} 筆</strong></div>
+              <div>平均單價：<strong>${fmtNum(parseFloat(d.mean))} 萬/坪</strong></div>
+              <div>中位單價：<strong>${fmtNum(parseFloat(d.median))} 萬/坪</strong></div>
+            </div>`);
+        });
+        bar.addEventListener("mouseleave", hideTooltip);
+      });
+    }
+
+    function renderTable(records) {
+      let rows = state.tableYear === "ALL" ? records : records.filter(r => r.y === parseInt(state.tableYear, 10));
+      rows = [...rows].sort((a, b) => {
+        const av = a[state.sortKey] ?? -Infinity, bv = b[state.sortKey] ?? -Infinity;
+        return (typeof av === "string" ? av.localeCompare(bv) : av - bv) * state.sortDir;
+      });
+      const totalPages = Math.max(1, Math.ceil(rows.length / state.pageSize));
+      if (state.page > totalPages) state.page = totalPages;
+      const start = (state.page - 1) * state.pageSize;
+      const slice = rows.slice(start, start + state.pageSize);
+
+      const tbody = document.getElementById("txTbody");
+      tbody.innerHTML = !slice.length
+        ? `<tr><td colspan="9" class="px-3 py-8 text-center text-slate-400">無符合條件的成交紀錄</td></tr>`
+        : slice.map(r => `
+          <tr data-lat="${r.lat ?? ''}" data-lng="${r.lng ?? ''}" class="tx-row hover:bg-blue-50/50 cursor-pointer transition">
+            <td class="px-3 py-2 tabular-nums whitespace-nowrap">${fmtDate(r.d)}</td>
+            <td class="px-3 py-2 whitespace-nowrap"><span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full" style="background:${TYPE_COLORS[r.t] || '#64748b'}"></span>${r.t}</span></td>
+            <td class="px-3 py-2 min-w-[180px] text-blue-700 hover:underline">${r.addr}</td>
+            <td class="px-3 py-2 text-right font-semibold tabular-nums whitespace-nowrap">${r.up ? fmtNum(r.up) : "—"}${r.pk ? `<span class="ml-1 text-[11px] px-1 py-0.5 rounded bg-amber-100 text-amber-800">含車</span>` : ""}</td>
+            <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap">${fmtNum(r.tp, 0)}</td>
+            <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap">${fmtNum(r.area)}</td>
+            <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap">${r.age != null ? r.age + "年" : "—"}</td>
+            <td class="px-3 py-2 tabular-nums whitespace-nowrap text-slate-500">${r.fl}</td>
+            <td class="px-3 py-2 whitespace-nowrap"><span class="text-slate-500">${r.k}</span>${r.note ? `<span class="ml-1 px-1 py-0.5 rounded bg-slate-100 text-slate-600">有備註</span>` : ""}</td>
+          </tr>
+        `).join("");
+
+      tbody.querySelectorAll(".tx-row").forEach(tr => {
+        tr.addEventListener("click", () => {
+          const lat = parseFloat(tr.dataset.lat), lng = parseFloat(tr.dataset.lng);
+          if (!isNaN(lat) && !isNaN(lng)) {
+            map.setView([lat, lng], 17, { animate: true });
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }
+        });
+      });
+
+      document.getElementById("pageInfo").textContent = `顯示第 ${rows.length ? start + 1 : 0} – ${Math.min(start + state.pageSize, rows.length)} 筆，共 ${rows.length} 筆 (第 ${state.page} / ${totalPages} 頁)`;
+      document.getElementById("prevPage").disabled = state.page <= 1;
+      document.getElementById("nextPage").disabled = state.page >= totalPages;
+    }
+
+    function syncControlStyles() {
+      document.querySelectorAll(".metric-btn").forEach(btn => {
+        const active = btn.dataset.metric === state.metric;
+        btn.className = `metric-btn px-2.5 py-1 text-xs rounded-md font-medium transition cursor-pointer ${active ? "bg-blue-600 text-white" : "text-slate-600 hover:text-slate-900"}`;
+      });
+      document.querySelectorAll(".type-btn").forEach(btn => {
+        const active = btn.dataset.type === state.selectedType;
+        btn.className = `type-btn px-2.5 py-1 text-xs rounded-full border transition cursor-pointer ${active ? "bg-blue-600 text-white border-blue-600" : "bg-white text-slate-700 border-slate-200 hover:border-blue-400"}`;
+      });
+      syncModeButtons();
+    }
+
+    function render() {
+      syncControlStyles();
+      const allFiltered = getFilteredRecords(false);
+      const allNoTypeFilter = getFilteredRecords(true);
+      document.getElementById("activeCount").textContent = allFiltered.length;
+      renderMarkers(allFiltered);
+      renderKPICards(allNoTypeFilter);
+      renderPriceChart(allNoTypeFilter);
+      renderVolChart(allNoTypeFilter);
+      renderTable(allFiltered);
+    }
+
+    document.querySelectorAll(".metric-btn").forEach(b => b.addEventListener("click", () => { state.metric = b.dataset.metric; render(); }));
+    document.querySelectorAll(".type-btn").forEach(b => b.addEventListener("click", () => { state.selectedType = b.dataset.type; state.page = 1; render(); }));
+    document.getElementById("chkNoParking").addEventListener("change", e => { state.noParking = e.target.checked; state.page = 1; render(); });
+    document.getElementById("chkNoNote").addEventListener("change", e => { state.noNote = e.target.checked; state.page = 1; render(); });
+    document.getElementById("chkNoOutlier").addEventListener("change", e => { state.noOutlier = e.target.checked; state.page = 1; render(); });
+    const searchInput = document.getElementById("searchInput");
+    searchInput.addEventListener("input", e => { state.search = e.target.value; state.page = 1; render(); });
+    document.querySelectorAll(".road-chip").forEach(btn => btn.addEventListener("click", () => {
+      const r = btn.dataset.road;
+      state.search = state.search === r ? "" : r;
+      searchInput.value = state.search;
+      state.page = 1;
+      render();
+    }));
+    document.getElementById("tableYearSelect").addEventListener("change", e => { state.tableYear = e.target.value; state.page = 1; render(); });
+    document.querySelectorAll(".sort-th").forEach(th => th.addEventListener("click", () => {
+      const k = th.dataset.sort;
+      if (state.sortKey === k) state.sortDir *= -1; else { state.sortKey = k; state.sortDir = -1; }
+      render();
+    }));
+    document.getElementById("prevPage").addEventListener("click", () => { if (state.page > 1) { state.page--; render(); } });
+    document.getElementById("nextPage").addEventListener("click", () => { state.page++; render(); });
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      state.metric = "mean"; state.noParking = false; state.noNote = false; state.noOutlier = false;
+      state.selectedType = "ALL"; state.search = ""; state.tableYear = "ALL"; state.page = 1;
+      state.shapeFilter = null; drawLayer.clearLayers(); setDrawMode("pan");
+      document.getElementById("chkNoParking").checked = false;
+      document.getElementById("chkNoNote").checked = false;
+      document.getElementById("chkNoOutlier").checked = false;
+      searchInput.value = ""; document.getElementById("tableYearSelect").value = "ALL";
+      map.setView([25.0585, 121.5605], 15);
+      render();
+    });
+
+    render();
+  </script>
+</body>
+</html>
